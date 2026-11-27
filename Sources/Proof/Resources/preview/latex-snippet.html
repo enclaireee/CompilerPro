@@ -1,0 +1,64 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+{{CSP}}
+<link rel="stylesheet" href="{{KATEX_CSS}}">
+<script src="{{KATEX_JS}}"></script>
+<style>
+  :root { color-scheme: light dark; }
+  body {
+    margin: 0; padding: 24px;
+    background: transparent;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+    display: flex; justify-content: center;
+  }
+  .sheet {
+    width: 100%; max-width: 720px; min-height: 260px;
+    background: #ffffff; color: #1d1d1f;
+    border-radius: 8px;
+    padding: 28px 36px;
+    box-shadow: 0 2px 12px rgba(0,0,0,0.08), 0 0 0 1px rgba(0,0,0,0.06);
+  }
+  @media (prefers-color-scheme: dark) {
+    .sheet {
+      background: #1e1e20; color: #f5f5f7;
+      box-shadow: 0 4px 18px rgba(0,0,0,0.35), 0 0 0 1px rgba(255,255,255,0.08);
+    }
+  }
+  .math-block {
+    padding: 14px 0;
+    border-bottom: 1px solid rgba(128,128,136,0.16);
+    overflow-x: auto;
+  }
+  .math-block:last-child { border-bottom: none; }
+  .empty {
+    color: #8e8e93; font-size: 13px; text-align: center; padding: 48px 0;
+  }
+</style>
+</head>
+<body>
+  <div class="sheet" id="sheet"></div>
+  <script nonce="{{NONCE}}">
+    window.renderBlocks = (blocks) => {
+      const sheet = document.getElementById("sheet");
+      if (!blocks || !blocks.length) {
+        sheet.innerHTML = '<div class="empty">Write LaTeX math expressions on the left to preview them live.</div>';
+        return;
+      }
+      sheet.replaceChildren(...blocks.map(src => {
+        const block = document.createElement("div");
+        block.className = "math-block";
+        try {
+          block.innerHTML = window.katex.renderToString(src, { displayMode: true, throwOnError: false, trust: false });
+        } catch (e) {
+          const code = document.createElement("code");
+          code.textContent = src;
+          block.replaceChildren(code);
+        }
+        return block;
+      }));
+    };
+  </script>
+</body>
+</html>

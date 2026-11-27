@@ -1,11 +1,9 @@
 import ProofCore
 import SwiftUI
 
-/// Floating controls over the PDF: find, and a Preview-style page field. They sit
-/// above the page instead of in the toolbar so the toolbar stays about the document,
-/// and they disappear when the cursor leaves the preview.
+/// Floating controls over the PDF: find, and a Preview-style page field.
 struct PDFPreviewControls: View {
-    @ObservedObject var viewModel: WorkspaceViewModel
+    @Bindable var viewModel: WorkspaceViewModel
     @FocusState private var findFocused: Bool
     @State private var pageInput = ""
 

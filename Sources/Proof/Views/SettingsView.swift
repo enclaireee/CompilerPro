@@ -4,7 +4,7 @@ import SwiftUI
 
 /// Shared by Welcome and Settings.
 struct TexStatusRow: View {
-    @ObservedObject var appState: AppState
+    var appState: AppState
 
     var body: some View {
         if appState.texFound {
@@ -40,8 +40,8 @@ struct TexStatusRow: View {
 }
 
 struct SettingsView: View {
-    @ObservedObject var appState: AppState
-    @ObservedObject private var updates = UpdateController.shared
+    var appState: AppState
+    private let updates = UpdateController.shared
 
     @AppStorage(AppSettings.appearance) private var appearance = AppThemePreference.auto.rawValue
     @AppStorage(AppSettings.restoreSession) private var restoreSession = true

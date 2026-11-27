@@ -1,4 +1,5 @@
 import AppKit
+import Observation
 import ProofCore
 import SwiftUI
 
@@ -6,7 +7,8 @@ import SwiftUI
 /// screen shows. The download and install are deliberately out of scope for now — the
 /// release page is opened instead.
 @MainActor
-public final class UpdateController: ObservableObject {
+@Observable
+public final class UpdateController {
     public static let shared = UpdateController()
 
     public enum State: Equatable {
@@ -18,14 +20,14 @@ public final class UpdateController: ObservableObject {
         case failed(String)
     }
 
-    @Published public private(set) var state: State = .idle
-    @Published public private(set) var lastChecked: Date?
+    public private(set) var state: State = .idle
+    public private(set) var lastChecked: Date?
 
     public static let releasesURL = URL(string: "https://github.com/enclaireee/CompilerPro/releases")!
 
-    private let checker: UpdateChecker
-    private let defaults: UserDefaults
-    private let checkInterval: TimeInterval = 24 * 60 * 60
+    @ObservationIgnored private let checker: UpdateChecker
+    @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private let checkInterval: TimeInterval = 24 * 60 * 60
 
     public init(checker: UpdateChecker = UpdateChecker(), defaults: UserDefaults = .standard) {
         self.checker = checker

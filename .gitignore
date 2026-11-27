@@ -20,3 +20,7 @@ DerivedData/
 
 # Local builds
 build/
+
+# Agent & design scratch
+.claude/
+brand/icon/candidates/

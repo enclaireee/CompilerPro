@@ -4,9 +4,11 @@ import SwiftUI
 /// Bottom build panel, the way Xcode and TeX editors put problems and logs: under
 /// the document, attached to the status bar, resizable from its top edge.
 struct BuildPanel: View {
-    @ObservedObject var viewModel: WorkspaceViewModel
+    var viewModel: WorkspaceViewModel
     @State private var height: CGFloat = 210
     @State private var dragStartHeight: CGFloat?
+    @State private var isHoveringHandle = false
+    @State private var isCursorPushed = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -19,6 +21,17 @@ struct BuildPanel: View {
         .background(.bar)
         .overlay(alignment: .top) { Divider() }
         .accessibilityElement(children: .contain)
+        .onDisappear { updateResizeCursor(active: false) }
+    }
+
+    private func updateResizeCursor(active: Bool) {
+        if active && !isCursorPushed {
+            NSCursor.resizeUpDown.push()
+            isCursorPushed = true
+        } else if !active && isCursorPushed {
+            NSCursor.pop()
+            isCursorPushed = false
+        }
     }
 
     private var dragHandle: some View {
@@ -35,13 +48,20 @@ struct BuildPanel: View {
             DragGesture(minimumDistance: 1)
                 .onChanged { value in
                     let start = dragStartHeight ?? height
-                    if dragStartHeight == nil { dragStartHeight = start }
+                    if dragStartHeight == nil {
+                        dragStartHeight = start
+                        updateResizeCursor(active: true)
+                    }
                     height = min(560, max(120, start - value.translation.height))
                 }
-                .onEnded { _ in dragStartHeight = nil }
+                .onEnded { _ in
+                    dragStartHeight = nil
+                    updateResizeCursor(active: isHoveringHandle)
+                }
         )
         .onHover { inside in
-            if inside { NSCursor.resizeUpDown.set() } else { NSCursor.arrow.set() }
+            isHoveringHandle = inside
+            updateResizeCursor(active: inside || dragStartHeight != nil)
         }
         .accessibilityLabel("Resize build panel")
         .help("Drag to resize")

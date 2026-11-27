@@ -361,6 +361,80 @@ final class TexServiceTests: XCTestCase {
         XCTAssertEqual(WorkspaceMode.latex.commentSyntax.prefix, "%")
         XCTAssertNil(WorkspaceMode.latex.commentSyntax.suffix)
     }
+
+    func testRootDetectionWalksUpToWorkspaceRootOnly() throws {
+        let outer = dir.appendingPathComponent("outer")
+        let ws = outer.appendingPathComponent("project")
+        let sub = ws.appendingPathComponent("chapters/part1")
+        try FileManager.default.createDirectory(at: sub, withIntermediateDirectories: true)
+        let outerMain = outer.appendingPathComponent("main.tex").path
+        let wsMain = ws.appendingPathComponent("main.tex").path
+        let chap = sub.appendingPathComponent("intro.tex").path
+        try "\\documentclass{article}".write(toFile: outerMain, atomically: true, encoding: .utf8)
+        try "\\section{Intro}".write(toFile: chap, atomically: true, encoding: .utf8)
+
+        // Must stop at workspaceRoot and NOT escape to outer/main.tex.
+        XCTAssertNil(TexService.detectRoot(file: chap, workspaceRoot: ws.path))
+
+        // Once ws/main.tex exists, walking up inside workspaceRoot finds it.
+        try "% !TEX TS-program = xelatex\n\\documentclass{article}".write(toFile: wsMain, atomically: true, encoding: .utf8)
+        let resolved = TexService.resolveRootAndEngine(file: chap, workspaceRoot: ws.path)
+        XCTAssertEqual(resolved.root, wsMain)
+        XCTAssertEqual(resolved.engine, "xelatex")
+    }
+
+    func testLinelessLatexWarningIsParsedAndExplained() {
+        let log = """
+        (./main.tex
+        LaTeX Warning: There were undefined references.
+        """
+        let diags = TexService.parseLog(log: log, root: "/p/main.tex")
+        XCTAssertEqual(diags.count, 1)
+        XCTAssertEqual(diags[0].file, "/p/main.tex")
+        XCTAssertEqual(diags[0].line, 1)
+        XCTAssertTrue(diags[0].isWarning)
+        XCTAssertNotNil(diags[0].explanation)
+    }
+
+    func testBiberFailureAppendsLatexmkOutput() throws {
+        let (runner, root) = try fakeLatexmk("""
+        mkdir -p .proof
+        echo "This is pdfTeX, clean pass" > .proof/main.log
+        echo "ERROR - BibTeX subsystem: syntax error in refs.bib" >&2
+        exit 12
+        """)
+        let res = try runner.compile(root: root)
+        XCTAssertFalse(res.ok)
+        XCTAssertTrue(res.log.contains("clean pass"))
+        XCTAssertTrue(res.log.contains("BibTeX subsystem: syntax error"))
+    }
+
+    func testCompileSetsMaxPrintLine() throws {
+        let envFile = dir.appendingPathComponent("env").path
+        let (runner, root) = try fakeLatexmk("echo \"$max_print_line\" > '\(envFile)'")
+        let res = try runner.compile(root: root)
+        XCTAssertTrue(res.ok)
+        let val = try String(contentsOfFile: envFile, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
+        XCTAssertEqual(val, "10000")
+    }
+
+    func testSynctexTimesOutAndKillsHungProcess() throws {
+        let pidFile = dir.appendingPathComponent("synctex.pid").path
+        let script = dir.appendingPathComponent("synctex")
+        try "#!/bin/sh\necho \"$$\" > '\(pidFile)'\nsleep 60\n".write(to: script, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+
+        let start = Date()
+        let spots = TexProcessRunner.synctexView(
+            file: "/p/main.tex", line: 1, col: 1, pdf: "/p/.proof/main.pdf",
+            timeout: 0.4, synctexPath: script.path
+        )
+        XCTAssertTrue(spots.isEmpty)
+        XCTAssertLessThan(Date().timeIntervalSince(start), 3.0)
+        if let pid = waitForFile(pidFile, seconds: 0.2).flatMap({ pid_t($0.trimmingCharacters(in: .whitespacesAndNewlines)) }) {
+            XCTAssertTrue(isGone(pid, within: 2.0))
+        }
+    }
 }
 
 private final class ResultBox: @unchecked Sendable {

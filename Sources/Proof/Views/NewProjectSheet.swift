@@ -3,12 +3,13 @@ import ProofCore
 import SwiftUI
 
 struct NewProjectSheet: View {
-    @ObservedObject var appState: AppState
+    var appState: AppState
     @Environment(\.dismiss) private var dismiss
 
     @State private var mode: WorkspaceMode = .latex
     @State private var name = NewProjectSheet.availableName()
     @State private var location = NewProjectSheet.defaultLocation
+    @State private var existingNames: Set<String> = []
 
     private static var defaultLocation: URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
@@ -17,20 +18,25 @@ struct NewProjectSheet: View {
 
     /// "Untitled", or the first free "Untitled 2", "Untitled 3"… so Create is never dead on arrival.
     private static func availableName(in directory: URL = defaultLocation) -> String {
-        let fileManager = FileManager.default
+        let existing = Set((try? FileManager.default.contentsOfDirectory(atPath: directory.path))?.map { $0.lowercased() } ?? [])
         var candidate = "Untitled"
         var counter = 2
-        while fileManager.fileExists(atPath: directory.appendingPathComponent(candidate).path) {
+        while existing.contains(candidate.lowercased()) {
             candidate = "Untitled \(counter)"
             counter += 1
         }
         return candidate
     }
 
+    private func reloadExistingNames() {
+        let dir = location.path
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: dir)) ?? []
+        existingNames = Set(names.map { $0.lowercased() })
+    }
+
     private var trimmedName: String { name.trimmingCharacters(in: .whitespaces) }
     private var exists: Bool {
-        !trimmedName.isEmpty
-            && FileManager.default.fileExists(atPath: location.appendingPathComponent(trimmedName).path)
+        !trimmedName.isEmpty && existingNames.contains(trimmedName.lowercased())
     }
     private var invalid: Bool { trimmedName.isEmpty || trimmedName.contains("/") || trimmedName.hasPrefix(".") }
 
@@ -91,6 +97,8 @@ struct NewProjectSheet: View {
         }
         .padding(20)
         .frame(width: 560)
+        .onAppear { reloadExistingNames() }
+        .onChange(of: location) { _, _ in reloadExistingNames() }
     }
 
     private func card(_ m: WorkspaceMode) -> some View {

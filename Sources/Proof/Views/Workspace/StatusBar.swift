@@ -2,7 +2,7 @@ import ProofCore
 import SwiftUI
 
 struct StatusBar: View {
-    @ObservedObject var viewModel: WorkspaceViewModel
+    var viewModel: WorkspaceViewModel
 
     var body: some View {
         VStack(spacing: 0) {

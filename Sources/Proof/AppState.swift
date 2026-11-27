@@ -1,7 +1,7 @@
 import AppKit
-import Combine
-import ProofCore
 import Foundation
+import Observation
+import ProofCore
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -20,32 +20,33 @@ public struct ProjectRef: Codable, Hashable {
 /// App-wide state: recents, TeX status, and the registry of open project windows.
 /// Per-project state lives in each window's `WorkspaceViewModel`.
 @MainActor
-public final class AppState: ObservableObject {
+@Observable
+public final class AppState {
     public static let shared = AppState()
     public static let welcomeWindowID = "welcome"
 
-    @Published public var recents: [RecentProject] = []
-    @Published public var texFound: Bool = false
-    @Published public var texPath: String?
-    @Published public var showNewProjectSheet = false
-    @Published public private(set) var openWorkspaces: [ProjectRef: WorkspaceViewModel] = [:]
+    public var recents: [RecentProject] = []
+    public var texFound: Bool = false
+    public var texPath: String?
+    public var showNewProjectSheet = false
+    public private(set) var openWorkspaces: [ProjectRef: WorkspaceViewModel] = [:]
 
     /// Set when quitting so windows closing on the way out don't wipe the saved session.
-    public var isTerminating = false
+    @ObservationIgnored public var isTerminating = false
 
-    private let recentsKey = "cp.swift.recents"
-    private let legacySessionKey = "cp.swift.session"
-    private let sessionsKey = "cp.swift.sessions"
-    private let themeKey = "cp.swift.theme"
-    private var defaultsObserver: NSObjectProtocol?
+    @ObservationIgnored private let recentsKey = "cp.swift.recents"
+    @ObservationIgnored private let legacySessionKey = "cp.swift.session"
+    @ObservationIgnored private let sessionsKey = "cp.swift.sessions"
+    @ObservationIgnored private let themeKey = "cp.swift.theme"
+    @ObservationIgnored private var defaultsObserver: NSObjectProtocol?
 
-    private var openWindow: OpenWindowAction?
-    private var dismissWindow: DismissWindowAction?
-    private var didLaunch = false
+    @ObservationIgnored private var openWindow: OpenWindowAction?
+    @ObservationIgnored private var dismissWindow: DismissWindowAction?
+    @ObservationIgnored private var didLaunch = false
     /// Projects requested before any window could open them (Finder "Open With" at launch).
-    private var queuedOpens: [(ProjectRef, String?)] = []
+    @ObservationIgnored private var queuedOpens: [(ProjectRef, String?)] = []
     /// File to show first in a project window that is about to be created.
-    private var pendingFiles: [ProjectRef: String] = [:]
+    @ObservationIgnored private var pendingFiles: [ProjectRef: String] = [:]
 
     public init() {
         loadPersistedState()
@@ -84,27 +85,28 @@ public final class AppState: ObservableObject {
     public func checkTexEnvironment() {
         let custom = UserDefaults.standard.string(forKey: AppSettings.texPath) ?? ""
         let override = custom.isEmpty ? nil : custom
-        Task.detached(priority: .utility) {
-            let path = TexService.texbin(override: override)
-            await MainActor.run {
-                self.texFound = (path != nil)
-                self.texPath = path
-            }
+        Task { [weak self] in
+            let path = await Task.detached(priority: .utility) {
+                TexService.texbin(override: override)
+            }.value
+            self?.texFound = (path != nil)
+            self?.texPath = path
         }
     }
 
     /// Re-probe the filesystem (after installing MacTeX or changing the TeX folder).
     public func recheckTex() {
-        Task.detached(priority: .utility) {
-            _ = TexService.refreshTexbin()
-            await self.checkTexEnvironment()
+        Task { [weak self] in
+            await Task.detached(priority: .utility) {
+                _ = TexService.refreshTexbin()
+            }.value
+            self?.checkTexEnvironment()
         }
     }
 
     // MARK: - Persistence
 
     private func loadPersistedState() {
-        // One-time migration of the old theme key.
         let defaults = UserDefaults.standard
         if let old = defaults.string(forKey: themeKey) {
             if defaults.object(forKey: AppSettings.appearance) == nil {
@@ -112,7 +114,7 @@ public final class AppState: ObservableObject {
             }
             defaults.removeObject(forKey: themeKey)
         }
-        if let data = UserDefaults.standard.data(forKey: recentsKey),
+        if let data = defaults.data(forKey: recentsKey),
            let decoded = try? JSONDecoder().decode([RecentProject].self, from: data) {
             recents = decoded
         }
@@ -141,7 +143,8 @@ public final class AppState: ObservableObject {
         let sessions = openWorkspaces.values.map {
             WorkspaceSession(mode: $0.mode, folder: $0.folder, file: $0.currentFile)
         }
-        if let data = try? JSONEncoder().encode(sessions) {
+        if let data = try? JSONEncoder().encode(sessions),
+           UserDefaults.standard.data(forKey: sessionsKey) != data {
             UserDefaults.standard.set(data, forKey: sessionsKey)
         }
     }
@@ -153,7 +156,8 @@ public final class AppState: ObservableObject {
             updated = Array(updated.prefix(12))
         }
         recents = updated
-        if let data = try? JSONEncoder().encode(updated) {
+        if let data = try? JSONEncoder().encode(updated),
+           UserDefaults.standard.data(forKey: recentsKey) != data {
             UserDefaults.standard.set(data, forKey: recentsKey)
         }
     }
@@ -288,7 +292,6 @@ public final class AppState: ObservableObject {
     }
 
     public func createProject(mode: WorkspaceMode, name: String, in directory: URL) {
-        // The Welcome window may close before the sheet's own dismiss runs; don't let it reopen with the sheet up.
         showNewProjectSheet = false
         let dirURL = directory.appendingPathComponent(name, isDirectory: true)
         let starter = mode.starterFile
@@ -326,7 +329,13 @@ public final class AppState: ObservableObject {
             showError("Proof opens .tex, .mmd, and .md files (got \(name))")
             return
         }
-        if let ws = openWorkspaces.values.first(where: { $0.mode == mode && path.hasPrefix($0.folder + "/") }) {
+        let resolvedPath = URL(fileURLWithPath: path).resolvingSymlinksInPath().path
+        if let ws = openWorkspaces.values.first(where: {
+            guard $0.mode == mode else { return false }
+            let wsRoot = URL(fileURLWithPath: $0.folder).resolvingSymlinksInPath().path
+            let prefix = wsRoot.hasSuffix("/") ? wsRoot : wsRoot + "/"
+            return resolvedPath.hasPrefix(prefix)
+        }) {
             enterWorkspace(mode: mode, folder: ws.folder, file: path)
             return
         }

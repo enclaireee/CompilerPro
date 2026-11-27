@@ -93,7 +93,7 @@ public enum FileService {
     private static func walk(dir: URL, realRoot: String, extSet: Set<String>, depth: Int, maxDepth: Int) -> [FileEntry] {
         let fm = FileManager.default
         let keys: [URLResourceKey] = [.isDirectoryKey, .isSymbolicLinkKey, .nameKey]
-        guard let urls = try? fm.contentsOfDirectory(
+        guard !Task.isCancelled, let urls = try? fm.contentsOfDirectory(
             at: dir,
             includingPropertiesForKeys: keys,
             options: [.skipsHiddenFiles]
@@ -175,6 +175,8 @@ public enum FileService {
         var inFence = false
 
         for (idx, line) in lines.enumerated() {
+            // Every heading or fence starts with one of these after indentation; skip the regexes otherwise.
+            guard let first = line.first(where: { !$0.isWhitespace }), "\\#`~".contains(first) else { continue }
             let nsRange = NSRange(line.startIndex..<line.endIndex, in: line)
             if mode == .latex {
                 if let match = texHeadingRegex?.firstMatch(in: line, range: nsRange),
@@ -209,7 +211,10 @@ public enum FileService {
 
     /// Subsequence match score; lower is better. Returns `nil` when `query` is not a subsequence of `candidate`.
     public static func fuzzyScore(query: String, candidate: String) -> Double? {
-        let q = Array(query.lowercased().filter { !$0.isWhitespace })
+        score(queryChars: Array(query.lowercased().filter { !$0.isWhitespace }), candidate: candidate)
+    }
+
+    private static func score(queryChars q: [Character], candidate: String) -> Double? {
         if q.isEmpty { return 0 }
         let s = Array(candidate.lowercased())
         var qi = 0
@@ -231,10 +236,13 @@ public enum FileService {
     }
 
     public static func fuzzyFilter(query: String, files: [String], rootFolder: String, limit: Int = 50) -> [String] {
+        // Empty query: every file scores 0, so the stable result is the input order.
+        let q = Array(query.lowercased().filter { !$0.isWhitespace })
+        if q.isEmpty { return Array(files.prefix(limit)) }
         let prefix = rootFolder.hasSuffix("/") ? rootFolder : rootFolder + "/"
         let scored: [(String, Double)] = files.compactMap { path in
             let rel = path.hasPrefix(prefix) ? String(path.dropFirst(prefix.count)) : (path as NSString).lastPathComponent
-            guard let s = fuzzyScore(query: query, candidate: rel) else { return nil }
+            guard let s = score(queryChars: q, candidate: rel) else { return nil }
             return (path, s)
         }
         return scored.sorted { $0.1 < $1.1 }.prefix(limit).map(\.0)

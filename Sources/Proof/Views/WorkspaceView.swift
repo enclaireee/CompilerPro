@@ -1,11 +1,11 @@
 import AppKit
-import ProofCore
 import PDFKit
+import ProofCore
 import SwiftUI
 
 public struct WorkspaceView: View {
-    @ObservedObject var viewModel: WorkspaceViewModel
-    @ObservedObject var appState: AppState
+    @Bindable var viewModel: WorkspaceViewModel
+    var appState: AppState
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
     @Environment(\.colorScheme) private var colorScheme
 
@@ -51,7 +51,6 @@ public struct WorkspaceView: View {
                     guard let viewModel else { return }
                     viewModel.teardown()
                     appState.unregister(viewModel)
-                    // Next turn: the window is already off screen, so nothing visibly empties.
                     DispatchQueue.main.async { viewModel.releaseMemory() }
                 }
             )
@@ -102,7 +101,7 @@ public struct WorkspaceView: View {
         } message: {
             Text("The compiled PDF and auxiliary files will be deleted. Your source files are not touched.")
         }
-        .focusedSceneObject(viewModel)
+        .focusedSceneValue(viewModel)
     }
 
     // MARK: - Bindings
@@ -136,7 +135,7 @@ public struct WorkspaceView: View {
     private var namePromptTitle: String {
         guard let kind = viewModel.namePrompt?.kind else { return "New File" }
         switch kind {
-        case .rename: return "Rename File"
+        case .rename(_, let isDirectory): return isDirectory ? "Rename Folder" : "Rename File"
         case .newFolder: return "New Folder"
         case .newFile: return "New File"
         }
@@ -151,18 +150,30 @@ public struct WorkspaceView: View {
     }
 
     private var namePromptMessage: String {
-        if case .newFolder = viewModel.namePrompt?.kind {
+        switch viewModel.namePrompt?.kind {
+        case .newFolder:
             return "Enter a name for the new folder."
+        case .rename(_, true):
+            return "Enter a new name for the folder."
+        case .rename(let path, false):
+            let ext = (path as NSString).pathExtension
+            if !ext.isEmpty {
+                return "Enter a new name. “.\(ext)” is kept if you leave the extension out."
+            }
+            return "Enter a new name for the file."
+        default:
+            let ext = viewModel.mode.extensions.first ?? ""
+            return "Enter a name. “.\(ext)” is added if you leave the extension out."
         }
-        let ext = viewModel.mode.extensions.first ?? ""
-        return "Enter a name. “.\(ext)” is added if you leave the extension out."
     }
 
     // MARK: - Detail
 
     @ViewBuilder
     private var detailContent: some View {
-        if viewModel.currentFile == nil {
+        if viewModel.currentFile == nil, viewModel.isOpeningProject {
+            Color(nsColor: .textBackgroundColor)
+        } else if viewModel.currentFile == nil {
             ContentUnavailableView {
                 Label("No File Selected", systemImage: "doc.text")
             } description: {
@@ -194,6 +205,7 @@ public struct WorkspaceView: View {
                 fileKey: viewModel.currentFile,
                 text: viewModel.liveEditorText,
                 revealRequest: viewModel.revealRequest,
+                cursorRestoreRequest: viewModel.cursorRestoreRequest,
                 formatRequest: viewModel.formatRequest,
                 editRequest: viewModel.editRequest,
                 diagnostics: viewModel.diagnostics,
@@ -276,6 +288,7 @@ public struct WorkspaceView: View {
 
         case .markdown:
             MarkdownPreviewView(
+                fileKey: viewModel.currentFile,
                 markdownText: viewModel.editorText,
                 baseDirectory: viewModel.currentFile.map { ($0 as NSString).deletingLastPathComponent } ?? viewModel.folder,
                 topLine: viewModel.topVisibleLine,
@@ -308,7 +321,6 @@ private struct WindowStateBinder: NSViewRepresentable {
         var didClose: () -> Void = {}
         private var closeObserver: NSObjectProtocol?
 
-        /// A real close, unlike onDisappear, which also fires when tabs merge or hide.
         func observeClose(of window: NSWindow) {
             guard closeObserver == nil else { return }
             closeObserver = NotificationCenter.default.addObserver(
@@ -348,7 +360,6 @@ private struct WindowStateBinder: NSViewRepresentable {
 }
 
 /// Asks to save before any close path (close button, tab ✕, ⌘W) by wrapping SwiftUI's window delegate.
-/// ponytail: forwards everything else to SwiftUI's delegate; if SwiftUI swaps the delegate, the next update re-wraps it.
 final class CloseGuard: NSObject, NSWindowDelegate {
     var shouldClose: () -> Bool = { true }
     private weak var original: NSWindowDelegate?

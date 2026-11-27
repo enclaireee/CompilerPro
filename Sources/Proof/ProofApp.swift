@@ -5,20 +5,14 @@ import SwiftUI
 @main
 public struct ProofApp: App {
     @NSApplicationDelegateAdaptor(ProofAppDelegate.self) private var appDelegate
-    @ObservedObject private var appState = AppState.shared
+    private let appState = AppState.shared
 
     public init() { AppSettings.registerDefaults() }
 
     public var body: some Scene {
         // Xcode-style: a compact Welcome window, and one window per open project.
         Window("Welcome to Proof", id: AppState.welcomeWindowID) {
-            WelcomeView(appState: appState)
-                .frame(width: 820, height: 500)
-                .attachingWindowActions(appState)
-                .openingDroppedFiles(appState)
-                .sheet(isPresented: $appState.showNewProjectSheet) {
-                    NewProjectSheet(appState: appState)
-                }
+            WelcomeSceneContent(appState: appState)
         }
         .windowStyle(.hiddenTitleBar)
         .windowResizability(.contentSize)
@@ -43,9 +37,23 @@ public struct ProofApp: App {
     }
 }
 
+private struct WelcomeSceneContent: View {
+    @Bindable var appState: AppState
+
+    var body: some View {
+        WelcomeView(appState: appState)
+            .frame(width: 820, height: 500)
+            .attachingWindowActions(appState)
+            .openingDroppedFiles(appState)
+            .sheet(isPresented: $appState.showNewProjectSheet) {
+                NewProjectSheet(appState: appState)
+            }
+    }
+}
+
 private struct AppCommands: Commands {
-    @ObservedObject var appState: AppState
-    @FocusedObject private var workspace: WorkspaceViewModel?
+    var appState: AppState
+    @FocusedValue(WorkspaceViewModel.self) private var workspace
 
     private var isLatex: Bool { workspace?.mode == .latex }
     private var canZoom: Bool { workspace?.mode == .latex || workspace?.mode == .mermaid }
@@ -195,27 +203,37 @@ private struct AppCommands: Commands {
     }
 }
 
-/// One project window. Owns its view model for the window's lifetime.
+/// One project window. Lazily constructs and owns its view model for the window's lifetime.
 private struct ProjectWindow: View {
+    let ref: ProjectRef
     let appState: AppState
-    @StateObject private var viewModel: WorkspaceViewModel
-
-    init(ref: ProjectRef, appState: AppState) {
-        self.appState = appState
-        _viewModel = StateObject(wrappedValue: WorkspaceViewModel(
-            mode: ref.mode,
-            folder: ref.folder,
-            initialFile: appState.takePendingFile(for: ref),
-            appState: appState
-        ))
-    }
+    @State private var viewModel: WorkspaceViewModel?
 
     var body: some View {
-        WorkspaceView(viewModel: viewModel, appState: appState)
-            .attachingWindowActions(appState)
-            .openingDroppedFiles(appState)
-            // Teardown happens on the window's real close (WorkspaceView's WindowStateBinder).
-            .onAppear { appState.register(viewModel) }
+        Group {
+            if let viewModel {
+                WorkspaceView(viewModel: viewModel, appState: appState)
+            } else {
+                Color(nsColor: .textBackgroundColor)
+            }
+        }
+        .attachingWindowActions(appState)
+        .openingDroppedFiles(appState)
+        // Teardown happens on the window's real close (WorkspaceView's WindowStateBinder).
+        .onAppear {
+            if viewModel == nil {
+                let vm = WorkspaceViewModel(
+                    mode: ref.mode,
+                    folder: ref.folder,
+                    initialFile: appState.takePendingFile(for: ref),
+                    appState: appState
+                )
+                viewModel = vm
+                appState.register(vm)
+            } else if let viewModel {
+                appState.register(viewModel)
+            }
+        }
     }
 }
 

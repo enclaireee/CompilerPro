@@ -1,3 +1,4 @@
+import ProofCore
 import SwiftUI
 
 /// Compact toolbar zoom control: [-] [125% v] [+].

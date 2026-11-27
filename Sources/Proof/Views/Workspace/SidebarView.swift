@@ -7,7 +7,7 @@ extension FileEntry {
 }
 
 struct SidebarView: View {
-    @ObservedObject var viewModel: WorkspaceViewModel
+    var viewModel: WorkspaceViewModel
     @State private var filter = ""
 
     private var selection: Binding<String?> {
@@ -68,17 +68,18 @@ struct SidebarView: View {
     }
 
     private var list: some View {
-        List(selection: selection) {
+        let files = filteredFiles
+        return List(selection: selection) {
             Section("Files") {
                 if filter.trimmingCharacters(in: .whitespaces).isEmpty {
                     OutlineGroup(viewModel.treeEntries, children: \.outlineChildren) { entry in
                         row(for: entry)
                     }
-                } else if filteredFiles.isEmpty {
+                } else if files.isEmpty {
                     Text("No files match “\(filter)”")
                         .foregroundStyle(.secondary)
                 } else {
-                    ForEach(filteredFiles, id: \.self) { path in
+                    ForEach(files, id: \.self) { path in
                         Label((path as NSString).lastPathComponent, systemImage: Self.icon(forPath: path))
                             .lineLimit(1)
                             .help(viewModel.relativePath(path))
@@ -141,7 +142,10 @@ struct SidebarView: View {
                 Button("New File…") { viewModel.createNewFile(in: path) }
                 Button("New Folder…") { viewModel.createNewFolder(in: path) }
                 Divider()
+                Button("Rename…") { viewModel.requestRename(path) }
                 Button("Show in Finder") { viewModel.revealInFinder(path) }
+                Divider()
+                Button("Move to Trash…", role: .destructive) { viewModel.requestTrash(path) }
             } else {
                 Button("Open") { viewModel.openFile(path) }
                 if viewModel.mode == .latex, ["tex", "ltx"].contains((path as NSString).pathExtension.lowercased()) {

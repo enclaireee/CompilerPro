@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct QuickOpenView: View {
-    @ObservedObject var viewModel: WorkspaceViewModel
+    @Bindable var viewModel: WorkspaceViewModel
     @Environment(\.dismiss) private var dismiss
     @FocusState private var queryFocused: Bool
 

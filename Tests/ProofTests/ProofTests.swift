@@ -43,10 +43,20 @@ final class ProofTests: XCTestCase {
         XCTAssertTrue(tree[1].children.isEmpty)
     }
 
+    func testFuzzyFilterEmptyAndRanking() {
+        let files = ["/r/a.tex", "/r/sub/b.tex", "/r/c.tex"]
+        XCTAssertEqual(FileService.fuzzyFilter(query: "", files: files, rootFolder: "/r"), files)
+        XCTAssertEqual(FileService.fuzzyFilter(query: "  ", files: files, rootFolder: "/r", limit: 2), Array(files.prefix(2)))
+        let ranked = FileService.fuzzyFilter(query: "sb", files: ["/r/s-x-b.tex", "/r/sub.tex"], rootFolder: "/r")
+        XCTAssertEqual(ranked, ["/r/sub.tex", "/r/s-x-b.tex"])
+    }
+
     func testEngineMagicComment() {
         XCTAssertEqual(TexService.detectEngine(source: "% !TEX program = xelatex\n\\documentclass{article}"), "xelatex")
-        XCTAssertEqual(TexService.detectEngine(source: "%!TEX TS-program = lualatex"), "pdflatex")
+        XCTAssertEqual(TexService.detectEngine(source: "%!TEX TS-program = lualatex"), "lualatex")
+        XCTAssertEqual(TexService.detectEngine(source: "% !TEX TS-program = xelatex"), "xelatex")
         XCTAssertEqual(TexService.detectEngine(source: "% !TEX program=LuaLaTeX"), "lualatex")
+        XCTAssertEqual(TexService.detectEngine(source: "% !TEX program = unknown"), "pdflatex")
         XCTAssertEqual(TexService.detectEngine(source: "\\documentclass{article}"), "pdflatex")
     }
 

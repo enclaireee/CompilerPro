@@ -4,7 +4,7 @@ import SwiftUI
 
 /// Xcode-style welcome: actions on the left, recent projects in a sidebar column on the right.
 public struct WelcomeView: View {
-    @ObservedObject var appState: AppState
+    var appState: AppState
     @State private var selection: RecentProject.ID?
 
     public init(appState: AppState) {

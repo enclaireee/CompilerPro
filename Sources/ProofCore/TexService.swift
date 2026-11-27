@@ -86,7 +86,7 @@ public enum TexService {
         return texbin()
     }
 
-    /// Detects `% !TEX program = xelatex | lualatex | pdflatex` in the first 20 lines.
+    /// Detects `% !TEX program = ...` or `% !TEX TS-program = ...` in the first 20 lines.
     public static func detectEngine(source: String) -> String {
         for line in source.components(separatedBy: .newlines).prefix(20) {
             let trimmed = line.trimmingCharacters(in: .whitespaces).lowercased()
@@ -97,6 +97,8 @@ public enum TexService {
                 value = rest.dropFirst("!texprogram=".count)
             } else if rest.hasPrefix("!tex:program=") {
                 value = rest.dropFirst("!tex:program=".count)
+            } else if rest.hasPrefix("!texts-program=") {
+                value = rest.dropFirst("!texts-program=".count)
             } else {
                 value = nil
             }
@@ -178,25 +180,41 @@ public enum TexService {
             }
         }
 
-        guard let items = try? fm.contentsOfDirectory(atPath: dir) else {
-            return (nil, "pdflatex")
-        }
-        let candidates = items
-            .filter { ($0 as NSString).pathExtension.lowercased() == "tex" }
-            .map { (dir as NSString).appendingPathComponent($0) }
-            .filter { $0 != file }
-            .sorted { a, b in
-                let aMain = (a as NSString).lastPathComponent == "main.tex"
-                let bMain = (b as NSString).lastPathComponent == "main.tex"
-                if aMain != bMain { return aMain && !bMain }
-                return a < b
+        // Search the file's directory first; if workspaceRoot is given, walk up parent folders
+        // until reaching workspaceRoot so chapters in subfolders (e.g. chapters/ch1.tex) find main.tex.
+        let stopReal = workspaceRoot.flatMap(realPath)
+        var searchDir = dir
+        var visited = Set<String>()
+        while true {
+            let canonical = realPath(searchDir) ?? searchDir
+            guard visited.insert(canonical).inserted else { break }
+
+            if let items = try? fm.contentsOfDirectory(atPath: searchDir) {
+                let candidates = items
+                    .filter { ($0 as NSString).pathExtension.lowercased() == "tex" }
+                    .map { (searchDir as NSString).appendingPathComponent($0) }
+                    .filter { $0 != file }
+                    .sorted { a, b in
+                        let aMain = (a as NSString).lastPathComponent == "main.tex"
+                        let bMain = (b as NSString).lastPathComponent == "main.tex"
+                        if aMain != bMain { return aMain && !bMain }
+                        return a < b
+                    }
+
+                for cand in candidates {
+                    if let candSrc = try? String(contentsOfFile: cand, encoding: .utf8),
+                       hasDocumentClass(source: candSrc) {
+                        return (cand, detectEngine(source: candSrc))
+                    }
+                }
             }
 
-        for cand in candidates {
-            if let candSrc = try? String(contentsOfFile: cand, encoding: .utf8),
-               hasDocumentClass(source: candSrc) {
-                return (cand, detectEngine(source: candSrc))
-            }
+            guard let stopReal else { break }
+            let prefix = stopReal.hasSuffix("/") ? stopReal : stopReal + "/"
+            guard canonical != stopReal, canonical.hasPrefix(prefix) else { break }
+            let parent = (searchDir as NSString).deletingLastPathComponent
+            if parent.isEmpty || parent == searchDir { break }
+            searchDir = parent
         }
         return (nil, "pdflatex")
     }
@@ -296,6 +314,13 @@ public enum TexService {
                 if let inputRange = text.range(of: "input line ", options: .backwards),
                    let n = Int(text[inputRange.upperBound...].prefix { $0.isNumber }) {
                     add(currentFile(), n, text, warning: true)
+                    i = j
+                    continue
+                }
+                // Keep document-wide LaTeX/package warnings that carry no line number (e.g. "There were undefined references.").
+                if !text.isEmpty,
+                   (line.contains("LaTeX Warning:") || line.contains("Package ") || line.contains("Class ")) {
+                    add(currentFile(), 1, text, warning: true)
                     i = j
                     continue
                 }
@@ -589,6 +614,8 @@ public final class TexProcessRunner: @unchecked Sendable {
         env["shell_escape"] = "f"
         env["openin_any"] = "p"
         env["openout_any"] = "p"
+        // Prevent 79-column wrapping of file paths and warnings in the TeX log.
+        env["max_print_line"] = "10000"
 
         let (pid, fd) = try Self.spawnInNewGroup(
             executable: latexmk,
@@ -611,6 +638,9 @@ public final class TexProcessRunner: @unchecked Sendable {
         let wasCancelled = run.cancelled
         lock.unlock()
 
+        let exitedCleanly = status.map { $0 & 0x7f == 0 && ($0 >> 8) & 0xff == 0 } ?? false
+        let succeeded = exitedCleanly && !wasCancelled && !timedOut
+
         let logPath = (pdf as NSString).deletingPathExtension + ".log"
         let logMtime = (try? fm.attributesOfItem(atPath: logPath))?[.modificationDate] as? Date
         let outputText = String(decoding: output, as: UTF8.self)
@@ -620,7 +650,16 @@ public final class TexProcessRunner: @unchecked Sendable {
         var log: String
         if let logMtime, logMtime >= startDate.addingTimeInterval(-1),
            let data = fm.contents(atPath: logPath) {
-            log = String(decoding: data, as: UTF8.self)
+            let texLog = String(decoding: data, as: UTF8.self)
+            // If pdflatex succeeded (fresh .log with no errors) but a follow-up step like
+            // biber/bibtex failed, latexmk's stdout/stderr holds the real error.
+            if !succeeded, !wasCancelled, !timedOut,
+               !outputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+               !TexService.parseLog(log: texLog, root: root).contains(where: { !$0.isWarning }) {
+                log = texLog + "\n\n--- latexmk output ---\n" + outputText
+            } else {
+                log = texLog
+            }
         } else if skippedFailedBuild, let data = fm.contents(atPath: logPath) {
             log = "Nothing changed since the last build, which failed. Showing its log; fix the error and compile again.\n\n"
                 + String(decoding: data, as: UTF8.self)
@@ -633,8 +672,6 @@ public final class TexProcessRunner: @unchecked Sendable {
             log = "Compilation cancelled.\n\n" + log
         }
 
-        let exitedCleanly = status.map { $0 & 0x7f == 0 && ($0 >> 8) & 0xff == 0 } ?? false
-        let succeeded = exitedCleanly && !wasCancelled && !timedOut
         let afterMtime = (try? fm.attributesOfItem(atPath: pdf))?[.modificationDate] as? Date
         let isFresh = afterMtime != nil && afterMtime != beforeMtime
         let hasPdf = isFresh || (succeeded && fm.fileExists(atPath: pdf))
@@ -786,31 +823,104 @@ public final class TexProcessRunner: @unchecked Sendable {
         try FileManager.default.removeItem(atPath: realDir)
     }
 
-    private static func runSynctex(_ arguments: [String], texbinOverride: String?) -> String? {
-        guard let bin = TexService.texbin(override: texbinOverride) else { return nil }
-        let proc = Process()
-        proc.executableURL = URL(fileURLWithPath: "\(bin)/synctex")
-        proc.arguments = arguments
-        let pipe = Pipe()
-        proc.standardInput = FileHandle.nullDevice
-        proc.standardOutput = pipe
-        proc.standardError = FileHandle.nullDevice
-        guard (try? proc.run()) != nil else { return nil }
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        proc.waitUntilExit()
-        return String(data: data, encoding: .utf8)
+    private static func runSynctex(
+        _ arguments: [String],
+        texbinOverride: String?,
+        timeout: TimeInterval = 5,
+        executableOverride: String? = nil
+    ) -> String? {
+        let executable: String
+        if let executableOverride {
+            executable = executableOverride
+        } else if let bin = TexService.texbin(override: texbinOverride) {
+            executable = "\(bin)/synctex"
+        } else {
+            return nil
+        }
+        let binDir = (executable as NSString).deletingLastPathComponent
+        var env = ProcessInfo.processInfo.environment
+        env["PATH"] = "\(binDir):/usr/bin:/bin:/usr/sbin:/sbin"
+        guard let (pid, fd) = try? spawnInNewGroup(
+            executable: executable,
+            arguments: arguments,
+            environment: env,
+            directory: FileManager.default.temporaryDirectory.path
+        ) else { return nil }
+        defer { close(fd) }
+
+        var output = Data()
+        var buffer = [UInt8](repeating: 0, count: 16 * 1024)
+        var eof = false
+        var termSentAt: DispatchTime?
+        var killSent = false
+        let deadline = DispatchTime.now() + timeout
+
+        while true {
+            if eof {
+                usleep(20_000)
+            } else {
+                var pfd = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+                _ = poll(&pfd, 1, 50)
+                eof = drain(fd, into: &output, buffer: &buffer)
+            }
+
+            if hasExited(pid) {
+                if termSentAt != nil { kill(-pid, SIGKILL) }
+                var status: Int32 = 0
+                var rc: pid_t
+                repeat { rc = waitpid(pid, &status, 0) } while rc == -1 && errno == EINTR
+                if !eof { _ = drain(fd, into: &output, buffer: &buffer) }
+                return termSentAt == nil ? String(data: output, encoding: .utf8) : nil
+            }
+
+            let now = DispatchTime.now()
+            if termSentAt == nil, now >= deadline {
+                termSentAt = now
+                kill(-pid, SIGTERM)
+            }
+            if let t = termSentAt, !killSent, now >= t + 1 {
+                killSent = true
+                kill(-pid, SIGKILL)
+            }
+        }
     }
 
     /// Forward SyncTeX: source `file:line:col` -> PDF highlight rectangles.
-    public static func synctexView(file: String, line: Int, col: Int, pdf: String, texbinOverride: String? = nil) -> [SyncTexSpot] {
-        guard let text = runSynctex(["view", "-i", "\(line):\(col):\(file)", "-o", pdf], texbinOverride: texbinOverride) else { return [] }
+    public static func synctexView(
+        file: String,
+        line: Int,
+        col: Int,
+        pdf: String,
+        texbinOverride: String? = nil,
+        timeout: TimeInterval = 5,
+        synctexPath: String? = nil
+    ) -> [SyncTexSpot] {
+        guard let text = runSynctex(
+            ["view", "-i", "\(line):\(col):\(file)", "-o", pdf],
+            texbinOverride: texbinOverride,
+            timeout: timeout,
+            executableOverride: synctexPath
+        ) else { return [] }
         return TexService.parseSynctexView(text)
     }
 
     /// Inverse SyncTeX: PDF `page:x:y` (top-left origin in points) -> source `file:line`.
-    public static func synctexEdit(pdf: String, page: Int, x: Double, y: Double, texbinOverride: String? = nil) -> SourceLocation? {
+    public static func synctexEdit(
+        pdf: String,
+        page: Int,
+        x: Double,
+        y: Double,
+        texbinOverride: String? = nil,
+        timeout: TimeInterval = 5,
+        synctexPath: String? = nil
+    ) -> SourceLocation? {
         let spec = "\(page):\(String(format: "%.2f", x)):\(String(format: "%.2f", y)):\(pdf)"
-        guard let text = runSynctex(["edit", "-o", spec], texbinOverride: texbinOverride) else { return nil }
+        guard let text = runSynctex(
+            ["edit", "-o", spec],
+            texbinOverride: texbinOverride,
+            timeout: timeout,
+            executableOverride: synctexPath
+        ) else { return nil }
         return TexService.parseSynctexEdit(text, pdf: pdf)
     }
 }

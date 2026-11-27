@@ -1,0 +1,209 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+{{CSP}}
+<script src="{{MERMAID_JS}}"></script>
+<style>
+  :root { color-scheme: light dark; }
+  html, body {
+    margin: 0; width: 100%; height: 100%; overflow: hidden;
+    background-color: transparent;
+    background-image: radial-gradient(rgba(128,128,136,0.25) 1px, transparent 1px);
+    background-size: 20px 20px;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+    user-select: none; -webkit-user-select: none; cursor: grab;
+  }
+  body.panning { cursor: grabbing; }
+  #stage {
+    position: absolute; left: 0; top: 0; width: 100%; height: 100%;
+    display: flex; align-items: center; justify-content: center;
+    transform-origin: center center;
+  }
+  #stage svg {
+    max-width: 92%; max-height: 92%;
+    overflow: visible;
+    filter: drop-shadow(0 2px 10px rgba(0,0,0,0.06));
+  }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<script nonce="{{NONCE}}">
+  "use strict";
+  const MIN_ZOOM = 0.2, MAX_ZOOM = 6;
+  const stage = document.getElementById("stage");
+  const darkQuery = window.matchMedia("(prefers-color-scheme: dark)");
+  const bridge = (msg) => window.webkit?.messageHandlers?.mermaidBridge?.postMessage(msg);
+  let currentScale = 1, panX = 0, panY = 0, lastSVG = "", lastCode = "", renderSeq = 0;
+  let renderDone = Promise.resolve();
+
+  function initMermaid() {
+    if (!window.mermaid) return;
+    window.mermaid.initialize({
+      startOnLoad: false,
+      securityLevel: "strict",
+      theme: darkQuery.matches ? "dark" : "default",
+      fontFamily: '-apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif'
+    });
+  }
+  initMermaid();
+
+  darkQuery.addEventListener("change", () => {
+    initMermaid();
+    if (lastCode) window.renderDiagram(lastCode);
+  });
+
+  function applyTransform() {
+    stage.style.transform = `translate(${panX}px, ${panY}px) scale(${currentScale})`;
+  }
+
+  // Coalesce zoom/pan reports to Swift (timer, not rAF, so it also fires when occluded).
+  let reportQueued = false;
+  function reportView() {
+    if (reportQueued) return;
+    reportQueued = true;
+    setTimeout(() => {
+      reportQueued = false;
+      bridge({ zoom: currentScale, panX, panY });
+    }, 30);
+  }
+
+  // Zoom keeping the given viewport point fixed (defaults to the centre).
+  function zoomAt(scale, clientX = window.innerWidth / 2, clientY = window.innerHeight / 2) {
+    const next = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, scale));
+    if (!isFinite(next)) return;
+    const dx = clientX - window.innerWidth / 2, dy = clientY - window.innerHeight / 2;
+    const k = next / currentScale;
+    panX = dx - k * (dx - panX);
+    panY = dy - k * (dy - panY);
+    currentScale = next;
+    applyTransform();
+    reportView();
+  }
+
+  window.zoomTo = (z) => zoomAt(z);
+  window.setView = (z, x, y) => {
+    currentScale = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z));
+    panX = x; panY = y;
+    applyTransform();
+  };
+
+  window.exportSVG = async (whiteBg) => {
+    await renderDone;
+    if (!lastSVG) return "";
+    if (!whiteBg) return lastSVG;
+    return lastSVG.replace("<svg ", '<svg style="background:#ffffff" ');
+  };
+
+  // High-DPI 2x PNG via canvas rasterization; resolves to base64 or "" on failure.
+  window.exportPNGBase64 = async (whiteBg) => {
+    await renderDone;
+    const svgEl = stage.querySelector("svg");
+    if (!svgEl || !lastSVG) return "";
+    const vb = svgEl.viewBox && svgEl.viewBox.baseVal && svgEl.viewBox.baseVal.width
+      ? svgEl.viewBox.baseVal
+      : svgEl.getBoundingClientRect();
+    const w = Math.max(1, Math.ceil(vb.width || 800));
+    const h = Math.max(1, Math.ceil(vb.height || 600));
+    const scale = 2;
+    let svgMarkup = lastSVG;
+    if (!/xmlns=/.test(svgMarkup)) {
+      svgMarkup = svgMarkup.replace("<svg", '<svg xmlns="http://www.w3.org/2000/svg"');
+    }
+    return await new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const canvas = document.createElement("canvas");
+          canvas.width = w * scale;
+          canvas.height = h * scale;
+          const ctx = canvas.getContext("2d");
+          if (whiteBg) {
+            ctx.fillStyle = "#ffffff";
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+          }
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          resolve(canvas.toDataURL("image/png").replace(/^data:image\/png;base64,/, ""));
+        } catch (e) { resolve(""); }
+      };
+      img.onerror = () => resolve("");
+      img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svgMarkup);
+    });
+  };
+
+  let dragging = false, sx = 0, sy = 0;
+  window.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    dragging = true; sx = e.clientX - panX; sy = e.clientY - panY;
+    document.body.setPointerCapture?.(e.pointerId);
+    document.body.classList.add("panning");
+  });
+  window.addEventListener("pointermove", (e) => {
+    if (!dragging) return;
+    panX = e.clientX - sx; panY = e.clientY - sy; applyTransform();
+  });
+  const endDrag = () => {
+    if (!dragging) return;
+    dragging = false; document.body.classList.remove("panning");
+    reportView();
+  };
+  window.addEventListener("pointerup", endDrag);
+  window.addEventListener("pointercancel", endDrag);
+
+  // Cmd-scroll (and ctrl-wheel) zooms at the pointer; plain scroll pans.
+  let inGesture = false, gestureBaseScale = 1;
+  window.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    if (e.ctrlKey || e.metaKey) {
+      if (inGesture) return;
+      const dy = e.deltaY * (e.deltaMode === 1 ? 16 : 1);
+      zoomAt(currentScale * Math.exp(-Math.max(-40, Math.min(40, dy)) * 0.01), e.clientX, e.clientY);
+    } else {
+      panX -= e.deltaX; panY -= e.deltaY;
+      applyTransform();
+      reportView();
+    }
+  }, { passive: false });
+
+  // Trackpad pinch (WebKit gesture events), anchored at the pointer.
+  window.addEventListener("gesturestart", (e) => {
+    e.preventDefault(); inGesture = true; gestureBaseScale = currentScale;
+  });
+  window.addEventListener("gesturechange", (e) => {
+    e.preventDefault();
+    zoomAt(gestureBaseScale * e.scale, e.clientX, e.clientY);
+  });
+  window.addEventListener("gestureend", (e) => {
+    e.preventDefault(); inGesture = false;
+  });
+
+  window.renderDiagram = (code) => {
+    lastCode = code || "";
+    const trimmed = lastCode.trim();
+    const seq = ++renderSeq;
+    if (!trimmed) {
+      stage.replaceChildren();
+      lastSVG = "";
+      bridge({ error: "" });
+      renderDone = Promise.resolve();
+      return renderDone;
+    }
+    renderDone = (async () => {
+      try {
+        const out = await window.mermaid.render("mmd-" + seq, trimmed);
+        if (seq !== renderSeq) return;
+        lastSVG = out.svg;
+        stage.innerHTML = out.svg;
+        bridge({ error: "" });
+      } catch (err) {
+        document.querySelectorAll('[id="dmmd-' + seq + '"], [id="mmd-' + seq + '"]').forEach((n) => n.remove());
+        if (seq !== renderSeq) return;
+        bridge({ error: err && err.message ? err.message : String(err) });
+      }
+    })();
+    return renderDone;
+  };
+</script>
+</body>
+</html>

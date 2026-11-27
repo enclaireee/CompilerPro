@@ -1,8 +1,8 @@
 import SwiftUI
 
 struct WorkspaceToolbar: ToolbarContent {
-    @ObservedObject var viewModel: WorkspaceViewModel
-    @ObservedObject var appState: AppState
+    @Bindable var viewModel: WorkspaceViewModel
+    var appState: AppState
 
     var body: some ToolbarContent {
         ToolbarItem(placement: .navigation) {

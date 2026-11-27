@@ -1,0 +1,479 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+{{CSP}}
+<link rel="stylesheet" href="{{KATEX_CSS}}">
+<script src="{{MARKDOWN_IT_JS}}"></script>
+<script src="{{KATEX_JS}}"></script>
+<style>
+  :root {
+    color-scheme: light dark;
+    --fg: #1d1d1f;
+    --fg-2: #6e6e73;
+    --bg-code: rgba(0, 0, 0, 0.045);
+    --border: rgba(0, 0, 0, 0.10);
+    --accent: #007aff;
+    --danger: #d70015;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --fg: #f5f5f7;
+      --fg-2: #98989d;
+      --bg-code: rgba(255, 255, 255, 0.06);
+      --border: rgba(255, 255, 255, 0.12);
+      --accent: #0a84ff;
+      --danger: #ff453a;
+    }
+  }
+  @media print {
+    :root {
+      color-scheme: light;
+      --fg: #1d1d1f;
+      --fg-2: #525257;
+      --bg-code: rgba(0, 0, 0, 0.045);
+      --border: rgba(0, 0, 0, 0.14);
+      --accent: #0066cc;
+      --danger: #d70015;
+    }
+    html, body {
+      background: #ffffff !important;
+      color: #1d1d1f !important;
+    }
+  }
+  html, body {
+    margin: 0; padding: 0;
+    background: transparent;
+    color: var(--fg);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+    font-size: 15px; line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  #container {
+    max-width: 720px;
+    margin: 0 auto;
+    padding: 28px 36px 88px;
+  }
+  h1, h2, h3, h4, h5, h6 {
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif;
+    font-weight: 600;
+    line-height: 1.25;
+    letter-spacing: -0.015em;
+    margin: 1.5em 0 0.55em;
+  }
+  h1 { font-size: 1.85em; border-bottom: 1px solid var(--border); padding-bottom: 0.28em; margin-top: 0.2em; }
+  h2 { font-size: 1.42em; border-bottom: 1px solid var(--border); padding-bottom: 0.22em; }
+  h3 { font-size: 1.18em; }
+  p, ul, ol, blockquote, table, pre { margin: 0 0 1em; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  code {
+    font-family: "SF Mono", ui-monospace, Menlo, monospace;
+    font-size: 0.88em;
+    background: var(--bg-code);
+    padding: 2px 5px;
+    border-radius: 5px;
+  }
+  pre {
+    background: var(--bg-code);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px 14px;
+    overflow-x: auto;
+  }
+  pre code { background: none; padding: 0; font-size: 12.5px; }
+  blockquote {
+    margin-left: 0;
+    padding: 4px 0 4px 14px;
+    border-left: 3px solid var(--accent);
+    color: var(--fg-2);
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 14px;
+  }
+  th, td {
+    border: 1px solid var(--border);
+    padding: 7px 11px;
+    text-align: left;
+  }
+  th { background: var(--bg-code); font-weight: 600; }
+  hr { border: 0; border-top: 1px solid var(--border); margin: 24px 0; }
+  img { max-width: 100%; border-radius: 6px; }
+  li.task { list-style: none; margin-left: -1.2em; }
+  .md-mermaid {
+    display: flex; justify-content: center;
+    padding: 14px; margin: 0 0 1em;
+    background: var(--bg-code);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow-x: auto;
+  }
+  .md-mermaid.stale { opacity: 0.55; }
+  .md-mermaid-error { color: var(--danger); background: none; border: 0; margin: 0; white-space: pre-wrap; }
+  .katex-display { overflow-x: auto; overflow-y: hidden; padding: 4px 0; }
+</style>
+</head>
+<body>
+<div id="container"></div>
+<script nonce="{{NONCE}}">
+  "use strict";
+  const container = document.getElementById("container");
+  const darkQuery = window.matchMedia("(prefers-color-scheme: dark)");
+  const bridge = (msg) => window.webkit?.messageHandlers?.mdBridge?.postMessage(msg);
+  // Task checkboxes edit the Markdown source, not just the preview.
+  container.addEventListener("change", (event) => {
+    const input = event.target;
+    if (!input || input.type !== "checkbox" || !input.dataset.taskLine) return;
+    const line = parseInt(input.dataset.taskLine, 10);
+    if (line > 0) bridge({ toggleTask: line, checked: !!input.checked });
+  });
+  let md = null, renderSeq = 0, mmdSeq = 0, lastRaw = "";
+  let forceLightMermaid = false;
+  // theme + "\n" + diagram source -> rendered SVG markup (or a Promise while rendering).
+  const mermaidCache = new Map();
+
+  function esc(s) {
+    return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  }
+
+  function ensureMarkdownIt() {
+    if (md || !window.markdownit) return md;
+    md = window.markdownit({ html: true, linkify: true, typographer: true });
+    const defaultFence = md.renderer.rules.fence || function(tokens, idx, options, env, self) {
+      return self.renderToken(tokens, idx, options);
+    };
+    md.renderer.rules.fence = (tokens, idx, options, env, self) => {
+      const token = tokens[idx];
+      const info = (token.info || "").trim().toLowerCase();
+      const lineAttr = token.map ? ` data-line="${token.map[0] + 1}"` : "";
+      if (info === "mermaid") {
+        const encoded = encodeURIComponent(token.content);
+        return `<div class="md-mermaid"${lineAttr} data-mermaid="${encoded}"></div>`;
+      }
+      return defaultFence(tokens, idx, options, env, self);
+    };
+    ["paragraph_open", "heading_open", "blockquote_open", "bullet_list_open", "ordered_list_open", "list_item_open", "table_open", "hr"].forEach(rule => {
+      const orig = md.renderer.rules[rule] || function(tokens, idx, options, env, self) {
+        return self.renderToken(tokens, idx, options);
+      };
+      md.renderer.rules[rule] = function(tokens, idx, options, env, self) {
+        const token = tokens[idx];
+        if (token.map && token.map.length) {
+          token.attrSet("data-line", String(token.map[0] + 1));
+        }
+        return orig(tokens, idx, options, env, self);
+      };
+    });
+    return md;
+  }
+
+  // ---- Math. Code fences & inline code spans are stashed first so they are never
+  // treated as math; math becomes private-use placeholders swapped for KaTeX HTML after rendering.
+  const stashToken = (kind, list, value) => "\uE000" + kind + (list.push(value) - 1) + "\uE001";
+
+  function stashFences(src, code) {
+    const out = [];
+    let fence = null, buf = [];
+    for (const line of src.split("\n")) {
+      if (fence) {
+        buf.push(line);
+        const close = line.match(/^ {0,3}(`{3,}|~{3,})[ \t]*$/);
+        if (close && close[1][0] === fence[0] && close[1].length >= fence.length) {
+          out.push(stashToken("C", code, buf.join("\n")));
+          fence = null; buf = [];
+        }
+        continue;
+      }
+      const open = line.match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
+      if (open && !(open[1][0] === "`" && open[2].includes("`"))) {
+        fence = open[1]; buf = [line];
+        continue;
+      }
+      out.push(line);
+    }
+    if (fence) out.push(stashToken("C", code, buf.join("\n")));
+    return out.join("\n");
+  }
+
+  const texCache = new Map();
+  function renderTex(tex, displayMode) {
+    const key = (displayMode ? "D" : "I") + tex;
+    const hit = texCache.get(key);
+    if (hit !== undefined) return hit;
+    let html;
+    try {
+      html = window.katex.renderToString(tex.trim(), { displayMode, throwOnError: false, trust: false });
+    } catch (e) {
+      html = `<code>${esc(tex)}</code>`;
+    }
+    if (texCache.size >= 500) texCache.clear();
+    texCache.set(key, html);
+    return html;
+  }
+
+  function extractMath(src, math) {
+    const code = [];
+    let text = stashFences(src, code);
+    text = text.replace(/(?<![`\\])(`+)(?!`)(?:[^\n]|\n(?![ \t]*\n))*?[^`\n]\1(?!`)/g, (m) => stashToken("C", code, m));
+    // $$display$$ — keep the line count so data-line scroll sync stays aligned.
+    text = text.replace(/(?<!\\)\$\$([\s\S]+?)(?<!\\)\$\$/g, (m, tex) =>
+      stashToken("M", math, renderTex(tex, true)) + "\n".repeat((m.match(/\n/g) || []).length));
+    // Pandoc inline rule: opening $ not followed by whitespace, closing $ not preceded by
+    // whitespace and not followed by a digit (so "$5 and $10" stays text). \$ is literal.
+    text = text.replace(/(?<![\\$])\$(?![\s$])((?:[^$\\\n]|\\[\s\S]|\n(?![ \t]*\n))+?)(?<![\s\\])\$(?!\d)/g, (m, tex) =>
+      stashToken("M", math, renderTex(tex, false)) + "\n".repeat((m.match(/\n/g) || []).length));
+    return text.replace(/\uE000C(\d+)\uE001/g, (_, i) => code[Number(i)]);
+  }
+
+  function buildHTML(raw) {
+    const math = [];
+    const src = window.katex ? extractMath(raw, math) : raw;
+    const parser = ensureMarkdownIt();
+    const rendered = parser ? parser.render(src) : `<pre>${esc(src)}</pre>`;
+    // Support both tight (<li>[ ] ...) and loose (<li><p>[ ] ...) task lists.
+    const lineOf = (attrs) => {
+      const m = /data-line="(\d+)"/.exec(attrs || "");
+      return m ? m[1] : "0";
+    };
+    const html = rendered
+      .replace(/<li([^>]*)>(\s*(?:<p[^>]*>\s*)?)\[ \]\s*/g, (m, attrs, prefix) =>
+        `<li class="task"${attrs}>${prefix}<input type="checkbox" data-task-line="${lineOf(attrs)}"> `)
+      .replace(/<li([^>]*)>(\s*(?:<p[^>]*>\s*)?)\[[xX]\]\s*/g, (m, attrs, prefix) =>
+        `<li class="task"${attrs}>${prefix}<input type="checkbox" data-task-line="${lineOf(attrs)}" checked> `);
+    return html.replace(/\uE000M(\d+)\uE001/g, (_, i) => math[Number(i)] ?? "");
+  }
+
+  // ---- Sanitizer for raw HTML in documents.
+  const BLOCKED_TAGS = new Set(["script", "iframe", "frame", "frameset", "object", "embed", "applet",
+    "base", "meta", "link", "style", "form", "template", "noscript", "portal",
+    "set", "animate", "animatemotion", "animatetransform"]);
+  const URL_ATTRS = new Set(["href", "xlink:href", "src", "srcset", "action", "formaction", "background",
+    "poster", "data", "codebase", "cite", "longdesc", "lowsrc", "dynsrc", "values", "to", "from", "by"]);
+
+  function sanitize(html) {
+    const doc = new DOMParser().parseFromString("<!doctype html><body>" + html, "text/html");
+    for (const el of doc.body.querySelectorAll("*")) {
+      const tag = el.localName.toLowerCase();
+      if (BLOCKED_TAGS.has(tag)) { el.remove(); continue; }
+      for (const { name, value } of Array.from(el.attributes)) {
+        const n = name.toLowerCase();
+        const v = value.replace(/[\u0000-\u0020\u007F-\u00A0\u1680\u180E\u2000-\u2029\u205F\u3000\uFEFF]/g, "").toLowerCase();
+        const dangerousURL = /^(javascript|vbscript|data):/.test(v) &&
+          !(tag === "img" && n === "src" && /^data:image\//.test(v));
+        if (n.startsWith("on") || n === "srcdoc" || (URL_ATTRS.has(n) && dangerousURL)) {
+          el.removeAttribute(name);
+        }
+      }
+    }
+    return doc.body;
+  }
+
+  // ---- Mermaid blocks: loaded and cached on demand.
+  let mermaidLoader = null;
+  function mermaidTheme() {
+    return (!forceLightMermaid && darkQuery.matches) ? "dark" : "default";
+  }
+
+  function initMermaid() {
+    if (!window.mermaid) return;
+    window.mermaid.initialize({
+      startOnLoad: false,
+      securityLevel: "strict",
+      theme: mermaidTheme()
+    });
+  }
+
+  function loadMermaid() {
+    if (window.mermaid) return Promise.resolve(window.mermaid);
+    if (!mermaidLoader) {
+      mermaidLoader = new Promise((resolve, reject) => {
+        const script = document.createElement("script");
+        script.src = "{{MERMAID_JS}}";
+        script.onload = () => { initMermaid(); resolve(window.mermaid); };
+        script.onerror = () => { mermaidLoader = null; reject(new Error("Mermaid could not be loaded")); };
+        document.head.appendChild(script);
+      });
+    }
+    return mermaidLoader;
+  }
+
+  function mermaidSource(node) {
+    try { return decodeURIComponent(node.getAttribute("data-mermaid") || "").trim(); } catch (e) { return ""; }
+  }
+
+  function cachedMermaid(code) {
+    const value = mermaidCache.get(mermaidTheme() + "\n" + code);
+    return typeof value === "string" ? value : null;
+  }
+
+  function seedMermaidCaches(root) {
+    root.querySelectorAll(".md-mermaid[data-mermaid]").forEach((node) => {
+      const code = mermaidSource(node);
+      if (!code) return;
+      const svg = cachedMermaid(code);
+      if (svg) { node.innerHTML = svg; node.dataset.rendered = "1"; }
+    });
+  }
+
+  function renderMermaidSource(code) {
+    const id = "md-mmd-" + (++mmdSeq);
+    return window.mermaid.render(id, code).then(
+      (out) => out.svg,
+      (err) => (document.querySelectorAll('[id="d' + id + '"], [id="' + id + '"]').forEach((n) => n.remove()),
+        `<pre class="md-mermaid-error">${esc(err && err.message ? err.message : err)}</pre>`)
+    );
+  }
+
+  function hydrateMermaid(seq) {
+    const allNodes = Array.from(container.querySelectorAll(".md-mermaid[data-mermaid]"));
+    const theme = mermaidTheme();
+    // Track every diagram currently in the document so editing one diagram never evicts siblings.
+    const used = new Set();
+    for (const node of allNodes) {
+      const code = mermaidSource(node);
+      if (code) used.add(theme + "\n" + code);
+    }
+    const unrendered = allNodes.filter((node) => !node.dataset.rendered && mermaidSource(node));
+    if (!unrendered.length) {
+      for (const key of Array.from(mermaidCache.keys())) {
+        if (!used.has(key) && typeof mermaidCache.get(key) === "string") mermaidCache.delete(key);
+      }
+      return Promise.resolve();
+    }
+    return loadMermaid().then(() => {
+      const tasks = [];
+      unrendered.forEach((node) => {
+        if (seq !== renderSeq || !node.isConnected) return;
+        const code = mermaidSource(node);
+        const key = theme + "\n" + code;
+        let cached = mermaidCache.get(key);
+        if (typeof cached === "string") {
+          node.innerHTML = cached;
+          node.dataset.rendered = "1";
+          return;
+        }
+        node.classList.add("stale");
+        if (!cached) {
+          cached = renderMermaidSource(code).then((svg) => {
+            if (mermaidCache.get(key) === cached) mermaidCache.set(key, svg);
+            return svg;
+          });
+          mermaidCache.set(key, cached);
+        }
+        tasks.push(cached.then((svg) => {
+          if (seq !== renderSeq || !node.isConnected) return;
+          node.innerHTML = svg;
+          node.classList.remove("stale");
+          node.dataset.rendered = "1";
+        }));
+      });
+      for (const key of Array.from(mermaidCache.keys())) {
+        if (!used.has(key) && typeof mermaidCache.get(key) === "string") mermaidCache.delete(key);
+      }
+      return Promise.all(tasks);
+    }).catch((err) => {
+      unrendered.forEach((node) => {
+        node.innerHTML = `<pre class="md-mermaid-error">${esc(err && err.message ? err.message : err)}</pre>`;
+      });
+    });
+  }
+
+  // ---- Block-level diff.
+  let lineEls = null;
+  function reconcile(newBody) {
+    lineEls = null;
+    const oldNodes = Array.from(container.childNodes);
+    const newNodes = Array.from(newBody.childNodes);
+    let start = 0;
+    while (start < oldNodes.length && start < newNodes.length && oldNodes[start].isEqualNode(newNodes[start])) {
+      start += 1;
+    }
+    let oldEnd = oldNodes.length, newEnd = newNodes.length;
+    while (oldEnd > start && newEnd > start && oldNodes[oldEnd - 1].isEqualNode(newNodes[newEnd - 1])) {
+      oldEnd -= 1;
+      newEnd -= 1;
+    }
+    if (start === oldEnd && start === newEnd) return false;
+    for (let i = start; i < oldEnd; i += 1) oldNodes[i].remove();
+    const anchor = oldEnd < oldNodes.length ? oldNodes[oldEnd] : null;
+    for (let i = start; i < newEnd; i += 1) container.insertBefore(newNodes[i], anchor);
+    return true;
+  }
+
+  function renderDocument(resetScroll) {
+    const body = sanitize(buildHTML(lastRaw));
+    seedMermaidCaches(body);
+    const scrollY = resetScroll ? 0 : window.scrollY;
+    reconcile(body);
+    const hydrated = hydrateMermaid(renderSeq);
+    window.scrollTo(0, scrollY);
+    return hydrated;
+  }
+
+  window.renderMarkdown = (raw, resetScroll = false) => {
+    lastRaw = raw || "";
+    renderSeq += 1;
+    return renderDocument(!!resetScroll);
+  };
+
+  window.prepareForPDFExport = async (raw) => {
+    const needsLightSwitch = darkQuery.matches && container.querySelector(".md-mermaid[data-mermaid]");
+    forceLightMermaid = true;
+    if (needsLightSwitch) {
+      initMermaid();
+    }
+    await window.renderMarkdown(raw, false);
+    return true;
+  };
+
+  window.restoreAfterPDFExport = () => {
+    if (!forceLightMermaid) return;
+    forceLightMermaid = false;
+    if (darkQuery.matches) {
+      initMermaid();
+      window.renderMarkdown(lastRaw, false);
+    }
+  };
+
+  darkQuery.addEventListener("change", () => {
+    mermaidCache.clear();
+    initMermaid();
+    if (lastRaw) window.renderMarkdown(lastRaw, false);
+  });
+
+  window.syncScrollToLine = (line) => {
+    const els = lineEls || (lineEls = Array.from(container.querySelectorAll("[data-line]")));
+    if (!els.length) return;
+    let target = els[0];
+    for (const el of els) {
+      const l = parseInt(el.getAttribute("data-line") || "1", 10);
+      if (l <= line) target = el; else break;
+    }
+    target.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+
+  // Links never navigate this page; Swift validates and decides (see LinkPolicy).
+  document.addEventListener("click", (e) => {
+    const a = e.target && e.target.closest ? e.target.closest("a") : null;
+    if (!a) return;
+    e.preventDefault();
+    const href = (a.getAttribute("href") || a.getAttributeNS("http://www.w3.org/1999/xlink", "href") || "").trim();
+    if (!href) return;
+    if (href.startsWith("#")) {
+      let id = href.slice(1);
+      try { id = decodeURIComponent(id); } catch (err) {}
+      const target = document.getElementById(id) || document.getElementsByName(id)[0];
+      if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
+      return;
+    }
+    if (/^(https?:\/\/|mailto:)/i.test(href)) {
+      bridge({ openExternal: href });
+    } else if (/^file:/i.test(href) || !/^[a-z][a-z0-9+.\-]*:/i.test(href)) {
+      bridge({ openRelative: href });
+    }
+  });
+</script>
+</body>
+</html>

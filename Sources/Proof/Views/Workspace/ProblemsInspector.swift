@@ -3,7 +3,7 @@ import ProofCore
 import SwiftUI
 
 struct ProblemsInspector: View {
-    @ObservedObject var viewModel: WorkspaceViewModel
+    @Bindable var viewModel: WorkspaceViewModel
     var onClose: (() -> Void)? = nil
     @State private var logFilter = ""
 
