@@ -2,10 +2,11 @@ import AppKit
 import ProofCore
 import SwiftUI
 
-/// Xcode-style welcome: actions on the left, recent projects in a sidebar column on the right.
+/// Xcode-style welcome: Proof hero and actions on the left, recent projects on the right.
 public struct WelcomeView: View {
     var appState: AppState
     @State private var selection: RecentProject.ID?
+    @Environment(\.colorScheme) private var colorScheme
 
     public init(appState: AppState) {
         self.appState = appState
@@ -29,21 +30,44 @@ public struct WelcomeView: View {
     private var hero: some View {
         VStack(spacing: 0) {
             Spacer(minLength: 24)
+
             Image(nsImage: NSApp.applicationIconImage)
                 .resizable()
-                .frame(width: 128, height: 128)
-                .shadow(color: .black.opacity(0.18), radius: 12, y: 6)
+                .interpolation(.high)
+                .frame(width: 120, height: 120)
+                .shadow(
+                    color: Color.black.opacity(colorScheme == .dark ? 0.36 : 0.14),
+                    radius: 16,
+                    y: 8
+                )
                 .accessibilityHidden(true)
-            Text("Proof")
-                .font(.system(size: 34, weight: .bold))
-                .padding(.top, 12)
-            Text("LaTeX, Mermaid and Markdown. Live preview, fully offline.")
-                .font(.title3)
+
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(Brand.name)
+                    .font(.system(size: 36, weight: .semibold, design: .default))
+                    .tracking(-1.0)
+                Text("v\(AppVersion.current)")
+                    .font(.caption.weight(.medium).monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 2.5)
+                    .background(.quaternary.opacity(0.6), in: Capsule())
+                    .offset(y: -4)
+            }
+            .padding(.top, 12)
+
+            Text(Brand.tagline)
+                .font(.callout.weight(.medium))
+                .foregroundStyle(.primary.opacity(0.78))
+                .padding(.top, 3)
+
+            Text(Brand.subtitle)
+                .font(.callout)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
-                .padding(.top, 4)
+                .padding(.top, 3)
 
-            VStack(spacing: 4) {
+            VStack(spacing: 6) {
                 ActionRow(
                     title: "Create New Project…",
                     subtitle: "Start from a LaTeX, Mermaid or Markdown template",
@@ -51,6 +75,7 @@ public struct WelcomeView: View {
                     shortcut: "⌘N"
                 ) { appState.showNewProjectSheet = true }
                     .keyboardShortcut(.defaultAction)
+
                 ActionRow(
                     title: "Open Existing…",
                     subtitle: "A project folder, or a .tex, .mmd or .md file",
@@ -59,12 +84,13 @@ public struct WelcomeView: View {
                 ) { appState.openPanel() }
             }
             .frame(maxWidth: 400)
-            .padding(.top, 32)
+            .padding(.top, 26)
 
-            Spacer(minLength: 24)
+            Spacer(minLength: 20)
+
             TexStatusRow(appState: appState)
                 .frame(maxWidth: 400, alignment: .leading)
-                .padding(.bottom, 24)
+                .padding(.bottom, 22)
         }
         .padding(.horizontal, 32)
     }
@@ -94,7 +120,6 @@ public struct WelcomeView: View {
                     .padding(.top, 24)
                     .padding(.bottom, 4)
             }
-            // Native list behaviour: click selects, double-click or Return opens.
             .contextMenu(forSelectionType: RecentProject.ID.self) { ids in
                 if let recent = recent(for: ids) {
                     Button("Open") { appState.openRecent(recent) }
@@ -128,25 +153,36 @@ private struct ActionRow: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 14) {
+            HStack(spacing: 13) {
                 Image(systemName: symbol)
-                    .font(.system(size: 22, weight: .regular))
-                    .foregroundStyle(Color.accentColor)
-                    .frame(width: 32)
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundStyle(.primary)
+                    .frame(width: 34, height: 34)
+                    .background(
+                        Color.primary.opacity(hovering ? 0.11 : 0.06),
+                        in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    )
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(.headline)
-                    Text(subtitle).font(.callout).foregroundStyle(.secondary)
+                    Text(subtitle).font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 8)
                 Text(shortcut)
-                    .font(.callout.monospaced())
-                    .foregroundStyle(.tertiary)
+                    .font(.caption.monospaced().weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 3)
+                    .background(.quaternary.opacity(0.7), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
             .background(
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(.primary.opacity(hovering ? 0.07 : 0))
+                    .fill(.primary.opacity(hovering ? 0.065 : 0.02))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(.primary.opacity(hovering ? 0.12 : 0.05), lineWidth: 1)
             )
             .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
@@ -170,10 +206,14 @@ private struct RecentRow: View {
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: recent.mode.symbolName)
-                .font(.system(size: 14, weight: .semibold))
+                .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(.white)
                 .frame(width: 32, height: 32)
-                .background(recent.mode.tint.gradient, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .background(recent.mode.brandGradient, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(.white.opacity(0.18), lineWidth: 0.5)
+                )
                 .accessibilityLabel(recent.mode.displayName)
             VStack(alignment: .leading, spacing: 1) {
                 Text(folderName)
@@ -193,15 +233,5 @@ private struct RecentRow: View {
         }
         .padding(.vertical, 4)
         .help(recent.abbreviatedFolder)
-    }
-}
-
-private extension WorkspaceMode {
-    var tint: Color {
-        switch self {
-        case .latex: .teal
-        case .mermaid: .pink
-        case .markdown: .indigo
-        }
     }
 }

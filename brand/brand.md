@@ -1,104 +1,66 @@
-# Proof — app icon and identity
+# Proof — Brand & Identity System (v3)
 
-**Name** Proof
-**One line** LaTeX, Mermaid and Markdown, compiled on your Mac.
-**Tagline** Source in. Page out.
+**Name:** Proof  
+**Tagline:** Source in. Page out.  
+**One-liner:** LaTeX, Mermaid, and Markdown — compiled offline on your Mac with live preview.
 
 ---
 
-## 1. The name
+## 1. Philosophy
 
-A proof is the printed sheet you check before an edition goes out. It is also the
-thing a LaTeX document contains. One word, both meanings.
+A *proof* is both the printed sheet you check before publication and the mathematical demonstration a LaTeX paper establishes.
 
-Apple names document apps with plain nouns — Pages, Notes, Preview, Books. Proof
-belongs in that list. It replaces “CompilerPro”, which names the machinery and the
-price tier and describes neither the page nor the reader.
+Every visual asset in Proof's identity is **100% code-generated** from exact mathematical SVG and CoreGraphics geometry — zero AI imagery, zero raster textures, zero visual clutter.
 
-Alternates considered: **Typeset** (descriptive, already used), **Manuscript** (longer,
-no clearer), **Press** (right, but crowded). Proof won because it also means the maths.
+---
 
-Trademark and domain checks are **not** done. Do those before shipping the name.
+## 2. The Mark: The Proof Box (`□∎`)
 
-## 2. The icon
+**Two shapes. Two colors. Zero letters.**
 
-Three dots in a triangle: **∴**, the sign for *therefore*. A proof ends in a conclusion,
-and so does a compile. It is mathematical and typographic at once, and it is neither a
-page nor a letter — the two things the icon deliberately avoids.
+- **Outer Open Frame (`□`)**: The page, the canvas, the mathematical proof scope (`420 × 420 px`, `50 px` stroke, `64 px` corner radius).
+- **Inner Solid Square (`∎`)**: The Halmos Q.E.D. tombstone anchored in the bottom-right corner — the exact place `\qed` sits at the conclusion of every LaTeX proof (`164 × 164 px`, `26 px` corner radius).
+- **Tile**: Apple continuous superellipse (`1024 × 1024 px` canvas, `824 × 824 px` tile, `n = 5.0`), matte obsidian-charcoal (`#191B20` → `#0B0C0F`) with a whisper-thin `13%` white inner rim so it stays crisp on both Light and Dark macOS Docks.
+- **Small sizes (`16–32 px`)**: Rendered with an optically heavier cut (`62 px` stroke, `180 px` inner square) so both shapes remain razor-sharp in Finder and menus.
 
-- Built on Apple’s macOS icon grid: 1024 px canvas, 824 px rounded square,
-  186 px corners, 100 px inset.
-- One material: system blue, `#0A84FF` to `#0062D6`, with pure white dots and a soft
-  shadow. No texture, no gloss, no lettering.
-- The dots sit on an equilateral triangle, apex up, optically centred: the bounding box
-  is 10 px above the tile centre, because a triangle carries its weight at the base.
-- Two cuts: the standard cut from 64 px up (dot radius 68), and a small cut at 16–32 px
-  drawn on the pixel grid with heavier dots (radius 3.1 at 32 px, 1.55 at 16 px).
+---
 
-Rules: never put a page, a letter, a play button or the app name in the icon; never
-outline, bevel or gloss the tile; keep the three dots equal in size and pure white; keep
-the tile system blue.
+## 3. Color & Typography
 
-## 3. Colour
+Monochrome-first macOS native craft: let the user's documents carry the color.
 
-Use the system, not a palette.
-
-| Role | Value | Use |
+| Token | Value | Role |
 | --- | --- | --- |
-| System blue | `#0071E3` light · `#0A84FF` dark | Icon tile, links, compile action |
-| System grey | `#F5F5F7` | Sidebars, toolbars, alternating rows |
-| Label | `#1D1D1F` / semantic | All text — use system label colours, not fixed hex |
-| Teal | system | LaTeX badge |
-| Pink | system | Mermaid badge |
-| Indigo | system | Markdown badge |
+| **Obsidian** | `#191B20` → `#0B0C0F` | App icon tile, brand banner |
+| **Pure White** | `#FFFFFF` | Proof Box mark & dark-surface display type |
+| **System Semantic Colors** | macOS Light / Dark | All app chrome, controls, and user accent |
+| **Mode Badges** | Blue (LaTeX) · Pink (Mermaid) · Indigo (Markdown) | Recents & New Project template cards |
 
-The app keeps the user’s own macOS accent colour for standard controls. The brand blue
-belongs to the icon and to the compile action, not to every button.
+- **Display / Wordmark:** SF Pro Display · Semibold · `-1.0 pt` tracking
+- **Interface:** SF Pro Text · Regular / Medium · `13 pt`
+- **Source & Metrics:** SF Mono · Regular · `13 pt`
 
-## 4. Type
+---
 
-SF Pro and SF Mono, as the app already uses. Nothing to license, nothing to embed.
+## 4. Assets & Deterministic Build
 
-- **SF Pro Display** — the wordmark and window titles, 28 px and up, Semibold,
-  tracking −2 to −3 %.
-- **SF Pro Text** — every control, label, menu, inspector. 13 pt body.
-- **SF Mono** — the editor, line/column counters, shortcuts, paths. 13 pt.
-
-## 5. Writing
-
-Apple’s interface voice, not marketing copy.
-
-- Say what happened and what to do next. “MacTeX is not installed.” “Compiled in 0.8 s.”
-- Short sentences. Concrete numbers. No exclamation marks.
-- Never: *supercharge, seamless, unlock, AI-powered, next-generation, oops*.
-- Keep “Source in. Page out.” for the store listing and the website, not for dialogs.
-
-## 6. Assets
-
-```
+```text
 brand/
-  brand.md                     this file
-  brand-board.html             icon and identity page (open in a browser)
+  brand.md                      Brand & identity specification
+  brand-board.html              Interactive dark/light brand showcase (all-SVG)
+  proof-banner.svg              Hand-coded 3.8 KB SVG hero banner
   icon/
-    proof-icon.svg             master, 1024 px grid
-    proof-icon-small.svg       32 px cut, drawn on the pixel grid
-    proof-icon-small-16.svg    16 px cut
-    proof-icon-1024.png        rendered master
-    build-icons.sh             rebuilds the iconset and the .icns
-    AppIcon.icns               ready for Sources/Proof/Resources/AppIcon.icns
-    Proof.iconset/             full macOS icon set
-    old-compilerpro.png        the icon being replaced (for comparison)
+    proof-icon.svg              1.4 KB vector app icon
+    proof-mark.svg              4-line monochrome Proof Box symbol
+    build-icons.sh              Deterministic Swift/CoreGraphics + iconutil builder
+    proof-icon-1024.png         Rendered 1024 px macOS icon
+    AppIcon.icns                Compiled .icns (synced to Sources/Proof/Resources/)
+    Proof.iconset/              Complete macOS iconset (16 px – 512@2x)
+    old-compilerpro.png         Legacy v1 icon (for comparison)
 ```
 
-## 7. Applying it to the app
+Rebuild the macOS `.iconset` and `.icns` directly from code:
 
-Naming is cross-cutting: ~34 occurrences across 20 files, plus the package and target
-names. Do it in one commit, separate from any visual work, so it can be reverted without
-taking the design with it.
-
-1. `Package.swift` — package, product and target names.
-2. `Sources/CompilerPro` → `Sources/Proof`, `CompilerProCore` → `ProofCore`.
-3. `CompilerProApp` → `ProofApp`; window title “Welcome to Proof”.
-4. Welcome screen: `Text("CompilerPro")` → `Text("Proof")`.
-5. `Resources/AppIcon.icns` → the new icon.
-6. Keep the `cp.*` UserDefaults keys so existing settings survive, or migrate them once.
+```bash
+brand/icon/build-icons.sh
+```

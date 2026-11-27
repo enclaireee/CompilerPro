@@ -108,13 +108,18 @@ struct NewProjectSheet: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     Image(systemName: m.symbolName)
-                        .font(.title3)
-                        .foregroundStyle(Color.accentColor)
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(.white)
                         .frame(width: 36, height: 36)
-                        .background(Color.accentColor.opacity(0.15), in: RoundedRectangle(cornerRadius: 8))
+                        .background(m.brandGradient, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                .strokeBorder(.white.opacity(0.2), lineWidth: 0.5)
+                        )
                     Spacer()
                     if selected {
-                        Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.accentColor)
+                        Image(systemName: "checkmark.circle.fill")
+                            .foregroundStyle(m.brandTint)
                     }
                 }
                 Text(text.0).font(.headline)
@@ -123,13 +128,16 @@ struct NewProjectSheet: View {
                 Spacer(minLength: 0)
             }
             .padding(12)
-            .frame(maxWidth: .infinity, minHeight: 130, alignment: .topLeading)
-            .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 10))
-            .overlay(
-                RoundedRectangle(cornerRadius: 10)
-                    .strokeBorder(selected ? Color.accentColor : Color.secondary.opacity(0.25), lineWidth: selected ? 2 : 1)
+            .frame(maxWidth: .infinity, minHeight: 132, alignment: .topLeading)
+            .background(
+                selected ? m.brandTint.opacity(0.08) : Color.primary.opacity(0.03),
+                in: RoundedRectangle(cornerRadius: 11, style: .continuous)
             )
-            .contentShape(RoundedRectangle(cornerRadius: 10))
+            .overlay(
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .strokeBorder(selected ? m.brandTint : Color.secondary.opacity(0.22), lineWidth: selected ? 2 : 1)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(text.0)

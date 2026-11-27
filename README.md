@@ -1,6 +1,15 @@
-# Proof
+<p align="center">
+  <img src="brand/proof-banner.svg" alt="Proof — LaTeX, Mermaid, and Markdown studio for macOS" width="100%" />
+</p>
 
-A fast, native, offline-first macOS studio for **LaTeX**, **Mermaid**, and **Markdown**.
+<h1 align="center">Proof</h1>
+
+<p align="center">
+  <strong>Source in. Page out.</strong><br />
+  A fast, native, offline-first macOS studio for <strong>LaTeX</strong>, <strong>Mermaid</strong>, and <strong>Markdown</strong>.
+</p>
+
+---
 
 ## Features
 
@@ -31,8 +40,18 @@ Scripts/build-app.sh
 Scripts/build-app.sh --dist
 ```
 
+To rebuild the macOS iconset and `AppIcon.icns` from the master artwork:
+
+```bash
+brand/icon/build-icons.sh
+```
+
 To run the memory-growth smoke test (requires Accessibility permission for the terminal):
 
 ```bash
 Scripts/memcheck.sh build/Proof.app
 ```
+
+## Brand & Identity
+
+See [`brand/brand.md`](brand/brand.md) and open [`brand/brand-board.html`](brand/brand-board.html) in a browser for the 100% code-generated minimalist **Proof Box (`□∎`)** brand system, SVG assets, and icon build pipeline.
