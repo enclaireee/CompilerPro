@@ -351,9 +351,11 @@ public final class WorkspaceViewModel {
 
     internal func prepareLatexScratchpadPreview() {
         let hasDocClass = editorText.contains("\\documentclass")
-        if hasDocClass && appState.texFound {
+        if hasDocClass {
             isSnippetMode = false
-            startCompile(announceMissingRoot: false)
+            if appState.texFound {
+                startCompile(announceMissingRoot: false)
+            }
         } else {
             isSnippetMode = true
         }

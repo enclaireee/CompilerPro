@@ -78,9 +78,10 @@ struct SidebarView: View {
                     Label("Scratchpad Mode", systemImage: "square.and.pencil")
                         .font(.callout.weight(.semibold))
                         .foregroundStyle(viewModel.mode.brandTint)
-                    Text("Write freely without creating a folder. Save whenever you're ready.")
+                    Text("Unsaved scratchpad. Press ⌘S anytime to save.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                        .lineLimit(3)
                         .fixedSize(horizontal: false, vertical: true)
                     HStack(spacing: 6) {
                         Button("Save…") { viewModel.save() }

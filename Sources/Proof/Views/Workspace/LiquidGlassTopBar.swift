@@ -2,9 +2,9 @@ import AppKit
 import ProofCore
 import SwiftUI
 
-/// Bespoke macOS 26+ Liquid Glass top bar.
-/// Uses native `GlassEffectContainer` + `.glassEffect(.regular, in: Capsule())` with
-/// crisp spacing so controls never crowd, clip, or overlap.
+/// Responsive macOS 26 Liquid Glass top bar.
+/// Uses a single-row HStack (never ZStack overlays) with width-aware compaction so
+/// controls NEVER overlap or clip at any window or sidebar width.
 struct LiquidGlassTopBar: View {
     @Bindable var viewModel: WorkspaceViewModel
     var appState: AppState
@@ -17,117 +17,131 @@ struct LiquidGlassTopBar: View {
     }
 
     var body: some View {
-        ZStack {
-            // Draggable window titlebar background
-            WindowDragArea()
+        GeometryReader { geo in
+            let width = geo.size.width
+            let isCompact = width < 920
+            let isUltraCompact = width < 720
 
-            HStack(spacing: 12) {
-                // MARK: Leading — Sidebar toggle + Workspace Hub pill
-                GlassEffectContainer(spacing: 8) {
-                    HStack(spacing: 8) {
-                        TopBarIconButton(
-                            systemImage: "sidebar.leading",
-                            help: isSidebarVisible ? "Hide Sidebar (⌃⌘S)" : "Show Sidebar (⌃⌘S)",
-                            isActive: isSidebarVisible
-                        ) {
-                            withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
-                                columnVisibility = isSidebarVisible ? .detailOnly : .all
-                            }
-                        }
-                        .glassEffect(.regular.interactive(), in: Circle())
+            ZStack {
+                WindowDragArea()
 
-                        Button {
-                            showWorkspaceHub.toggle()
-                        } label: {
-                            HStack(spacing: 6) {
-                                Image(systemName: viewModel.isScratchpad ? "square.and.pencil" : (viewModel.isFolderWorkspace ? "folder.fill" : "doc.text.fill"))
-                                    .font(.system(size: 11.5, weight: .semibold))
-                                    .foregroundStyle(viewModel.mode.brandTint)
-                                Text(viewModel.windowTitle)
-                                    .font(.system(size: 12.5, weight: .semibold))
-                                    .foregroundStyle(.primary)
-                                    .lineLimit(1)
-                                if viewModel.isDirty {
-                                    Circle()
-                                        .fill(viewModel.mode.brandTint)
-                                        .frame(width: 5.5, height: 5.5)
+                HStack(spacing: 10) {
+                    // MARK: Leading — Sidebar toggle + Workspace Hub pill
+                    GlassEffectContainer(spacing: 8) {
+                        HStack(spacing: 8) {
+                            TopBarIconButton(
+                                systemImage: "sidebar.leading",
+                                help: isSidebarVisible ? "Hide Sidebar (⌃⌘S)" : "Show Sidebar (⌃⌘S)",
+                                isActive: isSidebarVisible
+                            ) {
+                                withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                                    columnVisibility = isSidebarVisible ? .detailOnly : .all
                                 }
-                                Image(systemName: "chevron.down")
-                                    .font(.system(size: 9.5, weight: .semibold))
-                                    .foregroundStyle(.secondary)
                             }
-                            .padding(.horizontal, 12)
-                            .frame(height: 32)
-                            .contentShape(Capsule())
-                        }
-                        .buttonStyle(.plain)
-                        .glassEffect(.regular.interactive(), in: Capsule())
-                        .help("Workspaces, Recents & Open…")
-                        .popover(isPresented: $showWorkspaceHub, arrowEdge: .bottom) {
-                            WorkspaceHubPopover(
-                                viewModel: viewModel,
-                                appState: appState,
-                                dismiss: { showWorkspaceHub = false }
-                            )
-                        }
-                    }
-                }
-                // Clear macOS traffic-light buttons when the sidebar is collapsed.
-                .padding(.leading, isSidebarVisible ? 12 : 80)
+                            .glassEffect(.regular.interactive(), in: Circle())
 
-                Spacer(minLength: 12)
-
-                // MARK: Trailing — Layout pill + Save + Mode Actions (zero overlap)
-                GlassEffectContainer(spacing: 8) {
-                    HStack(spacing: 8) {
-                        LayoutGlassPill(selection: $viewModel.layout)
-
-                        if viewModel.isScratchpad {
                             Button {
-                                viewModel.save()
+                                showWorkspaceHub.toggle()
                             } label: {
-                                HStack(spacing: 5) {
-                                    Image(systemName: "square.and.arrow.down")
-                                        .font(.system(size: 12, weight: .medium))
-                                    if viewModel.isDirty {
-                                        Text("Save")
-                                            .font(.system(size: 12, weight: .semibold))
+                                HStack(spacing: 6) {
+                                    Image(systemName: viewModel.isScratchpad ? "square.and.pencil" : (viewModel.isFolderWorkspace ? "folder.fill" : "doc.text.fill"))
+                                        .font(.system(size: 11.5, weight: .semibold))
+                                        .foregroundStyle(viewModel.mode.brandTint)
+                                    if !isUltraCompact {
+                                        Text(viewModel.windowTitle)
+                                            .font(.system(size: 12.5, weight: .semibold))
+                                            .foregroundStyle(.primary)
+                                            .lineLimit(1)
+                                            .truncationMode(.tail)
+                                            .frame(maxWidth: isCompact ? 110 : 180, alignment: .leading)
                                     }
+                                    if viewModel.isDirty {
+                                        Circle()
+                                            .fill(viewModel.mode.brandTint)
+                                            .frame(width: 5.5, height: 5.5)
+                                    }
+                                    Image(systemName: "chevron.down")
+                                        .font(.system(size: 9, weight: .semibold))
+                                        .foregroundStyle(.secondary)
                                 }
-                                .foregroundStyle(viewModel.isDirty ? viewModel.mode.brandTint : .primary)
-                                .padding(.horizontal, viewModel.isDirty ? 11 : 9)
+                                .padding(.horizontal, isUltraCompact ? 10 : 12)
                                 .frame(height: 32)
                                 .contentShape(Capsule())
                             }
                             .buttonStyle(.plain)
-                            .glassEffect(
-                                viewModel.isDirty
-                                    ? .regular.tint(viewModel.mode.brandTint.opacity(0.18)).interactive()
-                                    : .regular.interactive(),
-                                in: Capsule()
-                            )
-                            .help("Save to Disk… (⌘S)")
+                            .glassEffect(.regular.interactive(), in: Capsule())
+                            .help("Workspaces, Recents & Open…")
+                            .popover(isPresented: $showWorkspaceHub, arrowEdge: .bottom) {
+                                WorkspaceHubPopover(
+                                    viewModel: viewModel,
+                                    appState: appState,
+                                    dismiss: { showWorkspaceHub = false }
+                                )
+                            }
                         }
-
-                        modeActions
                     }
-                }
-                .padding(.trailing, 14)
-            }
+                    // Clear macOS traffic-light buttons when the sidebar is collapsed.
+                    .padding(.leading, isSidebarVisible ? 12 : 80)
 
-            // MARK: True Center — Redesigned Liquid Glass Mode Chooser (Scratchpad mode)
-            if viewModel.isScratchpad {
-                ModeChooserGlassPill(
-                    selection: viewModel.mode,
-                    onSelect: { viewModel.switchScratchpadMode(to: $0) }
-                )
+                    Spacer(minLength: 8)
+
+                    // MARK: Center — Mode Chooser (in HStack flow so overlap is impossible)
+                    if viewModel.isScratchpad {
+                        ModeChooserGlassPill(
+                            selection: viewModel.mode,
+                            compact: isCompact,
+                            iconsOnly: isUltraCompact,
+                            onSelect: { viewModel.switchScratchpadMode(to: $0) }
+                        )
+                        .layoutPriority(1)
+
+                        Spacer(minLength: 8)
+                    }
+
+                    // MARK: Trailing — Layout pill + Save + Mode Actions
+                    GlassEffectContainer(spacing: 8) {
+                        HStack(spacing: 8) {
+                            LayoutGlassPill(selection: $viewModel.layout)
+
+                            if viewModel.isScratchpad {
+                                Button {
+                                    viewModel.save()
+                                } label: {
+                                    HStack(spacing: 5) {
+                                        Image(systemName: "square.and.arrow.down")
+                                            .font(.system(size: 12, weight: .medium))
+                                        if viewModel.isDirty && !isCompact {
+                                            Text("Save")
+                                                .font(.system(size: 12, weight: .semibold))
+                                        }
+                                    }
+                                    .foregroundStyle(viewModel.isDirty ? viewModel.mode.brandTint : .primary)
+                                    .padding(.horizontal, (viewModel.isDirty && !isCompact) ? 11 : 10)
+                                    .frame(height: 32)
+                                    .contentShape(Capsule())
+                                }
+                                .buttonStyle(.plain)
+                                .glassEffect(
+                                    viewModel.isDirty
+                                        ? .regular.tint(viewModel.mode.brandTint.opacity(0.18)).interactive()
+                                        : .regular.interactive(),
+                                    in: Capsule()
+                                )
+                                .help("Save to Disk… (⌘S)")
+                            }
+
+                            modeActions(compact: isCompact)
+                        }
+                    }
+                    .padding(.trailing, 14)
+                }
             }
         }
         .frame(height: 52)
     }
 
     @ViewBuilder
-    private var modeActions: some View {
+    private func modeActions(compact: Bool) -> some View {
         switch viewModel.mode {
         case .latex:
             // Primary Compile / Stop glass capsule
@@ -142,11 +156,13 @@ struct LiquidGlassTopBar: View {
                         Image(systemName: "play.fill")
                             .font(.system(size: 11, weight: .semibold))
                     }
-                    Text(viewModel.isCompiling ? "Stop" : "Compile")
-                        .font(.system(size: 12, weight: .semibold))
+                    if !compact {
+                        Text(viewModel.isCompiling ? "Stop" : "Compile")
+                            .font(.system(size: 12, weight: .semibold))
+                    }
                 }
                 .foregroundStyle(.white)
-                .padding(.horizontal, 12)
+                .padding(.horizontal, compact ? 11 : 13)
                 .frame(height: 32)
                 .contentShape(Capsule())
             }
@@ -168,11 +184,13 @@ struct LiquidGlassTopBar: View {
                     viewModel.togglePDFSearch()
                 }
 
-                GlassZoomMenu(
-                    scale: viewModel.zoomScale,
-                    showsFitModes: true,
-                    onCommand: { viewModel.zoom($0) }
-                )
+                if viewModel.pdfDocument != nil {
+                    GlassZoomMenu(
+                        scale: viewModel.zoomScale,
+                        showsFitModes: true,
+                        onCommand: { viewModel.zoom($0) }
+                    )
+                }
 
                 Button {
                     viewModel.toggleProblems()
@@ -255,6 +273,8 @@ struct LiquidGlassTopBar: View {
 
 private struct ModeChooserGlassPill: View {
     let selection: WorkspaceMode
+    let compact: Bool
+    let iconsOnly: Bool
     let onSelect: (WorkspaceMode) -> Void
     @Namespace private var thumbNamespace
     @State private var hovered: WorkspaceMode?
@@ -268,15 +288,19 @@ private struct ModeChooserGlassPill: View {
                         onSelect(mode)
                     }
                 } label: {
-                    HStack(spacing: 6) {
+                    HStack(spacing: 5) {
                         Image(systemName: mode.symbolName)
                             .font(.system(size: 11.5, weight: .semibold))
                             .foregroundStyle(isSelected ? mode.brandTint : .secondary)
-                        Text(mode.shortLabel)
-                            .font(.system(size: 12.5, weight: isSelected ? .semibold : .medium))
-                            .foregroundStyle(isSelected ? .primary : .secondary)
+                        if !iconsOnly {
+                            Text(mode.shortLabel)
+                                .font(.system(size: compact ? 11.5 : 12.5, weight: isSelected ? .semibold : .medium))
+                                .foregroundStyle(isSelected ? .primary : .secondary)
+                                .lineLimit(1)
+                                .fixedSize()
+                        }
                     }
-                    .padding(.horizontal, 12)
+                    .padding(.horizontal, iconsOnly ? 10 : (compact ? 9 : 12))
                     .frame(height: 26)
                     .background {
                         if isSelected {
@@ -304,6 +328,7 @@ private struct ModeChooserGlassPill: View {
         }
         .padding(3)
         .frame(height: 32)
+        .fixedSize(horizontal: true, vertical: false)
         .glassEffect(.regular, in: Capsule())
     }
 }
@@ -351,11 +376,12 @@ private struct LayoutGlassPill: View {
         }
         .padding(3)
         .frame(height: 32)
+        .fixedSize(horizontal: true, vertical: false)
         .glassEffect(.regular, in: Capsule())
     }
 }
 
-// MARK: - Compact Glass Zoom Menu
+// MARK: - Compact Glass Zoom Menu (clean right-aligned label, no flipped chevron)
 
 private struct GlassZoomMenu: View {
     let scale: CGFloat
@@ -379,19 +405,13 @@ private struct GlassZoomMenu: View {
                 Button("\(p)%") { onCommand(.set(CGFloat(p) / 100)) }
             }
         } label: {
-            HStack(spacing: 3) {
-                Text(percent)
-                    .font(.system(size: 11.5, weight: .medium).monospacedDigit())
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 8.5, weight: .semibold))
-                    .foregroundStyle(.secondary)
-            }
-            .padding(.horizontal, 7)
-            .frame(height: 26)
-            .contentShape(Capsule())
+            Text(percent)
+                .font(.system(size: 11.5, weight: .medium).monospacedDigit())
+                .foregroundStyle(.primary)
+                .padding(.horizontal, 6)
+                .frame(height: 26)
         }
         .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
         .fixedSize()
         .help("Zoom Level")
     }

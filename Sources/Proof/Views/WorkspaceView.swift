@@ -28,35 +28,43 @@ public struct WorkspaceView: View {
             SidebarView(viewModel: viewModel, appState: appState)
                 .navigationSplitViewColumnWidth(min: 200, ideal: 248, max: 380)
         } detail: {
-            ZStack(alignment: .bottom) {
-                detailContent
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-                VStack(spacing: 10) {
-                    if viewModel.isProblemsVisible, viewModel.mode == .latex {
-                        BuildPanel(viewModel: viewModel)
-                            .padding(.horizontal, 16)
-                            .transition(.move(edge: .bottom).combined(with: .opacity))
-                    }
-
-                    StatusBar(viewModel: viewModel)
-                        .padding(.horizontal, 16)
-                        .padding(.bottom, 14)
-                }
-            }
-            .safeAreaInset(edge: .top, spacing: 0) {
+            VStack(spacing: 0) {
                 LiquidGlassTopBar(
                     viewModel: viewModel,
                     appState: appState,
                     columnVisibility: $columnVisibility
                 )
+
+                ZStack(alignment: .bottom) {
+                    detailContent
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                    VStack(spacing: 10) {
+                        if viewModel.isProblemsVisible, viewModel.mode == .latex {
+                            BuildPanel(viewModel: viewModel)
+                                .padding(.horizontal, 16)
+                                .transition(.move(edge: .bottom).combined(with: .opacity))
+                        }
+
+                        StatusBar(viewModel: viewModel)
+                            .padding(.horizontal, 16)
+                            .padding(.bottom, 14)
+                    }
+                }
             }
+            .ignoresSafeArea(.all, edges: .top)
             .animation(.spring(response: 0.28, dampingFraction: 0.86), value: viewModel.isProblemsVisible)
         }
-        .ignoresSafeArea(.container, edges: .top)
+        .ignoresSafeArea(.all, edges: .top)
         .toolbar(removing: .sidebarToggle)
         .toolbarVisibility(.hidden, for: .windowToolbar)
         .navigationTitle(viewModel.windowTitle)
+        .onChange(of: appState.texFound) { _, found in
+            if found, viewModel.mode == .latex, viewModel.isScratchpad,
+               !viewModel.isSnippetMode, viewModel.pdfDocument == nil, !viewModel.isCompiling {
+                viewModel.startCompile(announceMissingRoot: false)
+            }
+        }
         .background(
             WindowStateBinder(
                 isEdited: viewModel.isDirty,
@@ -414,6 +422,10 @@ private struct WindowStateBinder: NSViewRepresentable {
             coordinator.observeClose(of: window)
             window.isDocumentEdited = edited
             if window.representedURL != url { window.representedURL = url }
+            window.titleVisibility = .hidden
+            window.titlebarAppearsTransparent = true
+            window.styleMask.insert(.fullSizeContentView)
+            if window.toolbar != nil { window.toolbar = nil }
         }
     }
 

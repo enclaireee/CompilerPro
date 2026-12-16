@@ -6,34 +6,47 @@
 <link rel="stylesheet" href="{{KATEX_CSS}}">
 <script src="{{KATEX_JS}}"></script>
 <style>
-  :root { color-scheme: light dark; }
-  body {
-    margin: 0; padding: 24px;
-    background: transparent;
-    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
-    display: flex; justify-content: center;
-  }
-  .sheet {
-    width: 100%; max-width: 720px; min-height: 260px;
-    background: #ffffff; color: #1d1d1f;
-    border-radius: 8px;
-    padding: 28px 36px;
-    box-shadow: 0 2px 12px rgba(0,0,0,0.08), 0 0 0 1px rgba(0,0,0,0.06);
+  :root {
+    color-scheme: light dark;
+    --fg: #1d1d1f;
+    --fg-2: #6e6e73;
+    --border: rgba(0, 0, 0, 0.08);
   }
   @media (prefers-color-scheme: dark) {
-    .sheet {
-      background: #141926; color: #f5f5f7;
-      box-shadow: 0 6px 24px rgba(0,0,0,0.42), 0 0 0 1px rgba(147,197,253,0.14);
+    :root {
+      --fg: #f5f5f7;
+      --fg-2: #98989d;
+      --border: rgba(255, 255, 255, 0.09);
     }
   }
+  html, body {
+    margin: 0;
+    padding: 0;
+    min-height: 100%;
+    background: transparent;
+    color: var(--fg);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .sheet {
+    width: 100%;
+    max-width: 720px;
+    margin: 0 auto;
+    padding: 58px 40px 96px;
+    box-sizing: border-box;
+  }
   .math-block {
-    padding: 14px 0;
-    border-bottom: 1px solid rgba(128,128,136,0.16);
+    padding: 18px 0;
+    border-bottom: 1px solid var(--border);
     overflow-x: auto;
+    overflow-y: hidden;
   }
   .math-block:last-child { border-bottom: none; }
   .empty {
-    color: #8e8e93; font-size: 13px; text-align: center; padding: 48px 0;
+    color: var(--fg-2);
+    font-size: 13.5px;
+    text-align: center;
+    padding: 64px 0;
   }
 </style>
 </head>
