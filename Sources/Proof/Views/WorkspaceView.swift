@@ -57,7 +57,6 @@ public struct WorkspaceView: View {
         }
         .ignoresSafeArea(.all, edges: .top)
         .toolbar(removing: .sidebarToggle)
-        .toolbarVisibility(.hidden, for: .windowToolbar)
         .navigationTitle(viewModel.windowTitle)
         .onChange(of: appState.texFound) { _, found in
             if found, viewModel.mode == .latex, viewModel.isScratchpad,
@@ -422,10 +421,12 @@ private struct WindowStateBinder: NSViewRepresentable {
             coordinator.observeClose(of: window)
             window.isDocumentEdited = edited
             if window.representedURL != url { window.representedURL = url }
+            window.styleMask.insert([.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView])
             window.titleVisibility = .hidden
             window.titlebarAppearsTransparent = true
-            window.styleMask.insert(.fullSizeContentView)
-            if window.toolbar != nil { window.toolbar = nil }
+            for buttonType: NSWindow.ButtonType in [.closeButton, .miniaturizeButton, .zoomButton] {
+                window.standardWindowButton(buttonType)?.isHidden = false
+            }
         }
     }
 
