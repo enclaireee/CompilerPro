@@ -1,11 +1,16 @@
 import ProofCore
 import SwiftUI
 
-/// Floating Liquid Glass controls over the PDF: Find bar and page navigator capsule.
+/// Floating Liquid Glass controls over the PDF: Find bar at top-trailing and a single,
+/// unobtrusive page navigator capsule (centered in Preview-Only mode, bottom-trailing in Split mode).
 struct PDFPreviewControls: View {
     @Bindable var viewModel: WorkspaceViewModel
     @FocusState private var findFocused: Bool
     @State private var pageInput = ""
+
+    private var isPreviewOnly: Bool {
+        viewModel.layout == .preview
+    }
 
     var body: some View {
         GlassGroup(spacing: 8) {
@@ -19,16 +24,17 @@ struct PDFPreviewControls: View {
                 }
                 Spacer(minLength: 0)
                 HStack {
-                    Spacer(minLength: 0)
+                    if isPreviewOnly { Spacer(minLength: 0) }
+                    if !isPreviewOnly { Spacer(minLength: 0) }
                     if viewModel.pdfPageCount > 1 {
                         pageBar
                     }
+                    if isPreviewOnly { Spacer(minLength: 0) }
                 }
             }
             .padding(.top, 12)
-            .padding(.horizontal, 12)
-            // Keep clear of the floating bottom status HUD.
-            .padding(.bottom, 50)
+            .padding(.horizontal, 16)
+            .padding(.bottom, 14)
         }
         .onChange(of: viewModel.isPDFSearchVisible) { _, visible in
             if visible {
@@ -41,6 +47,7 @@ struct PDFPreviewControls: View {
         }
         .onAppear { pageInput = "\(viewModel.pdfPage)" }
         .animation(.spring(response: 0.24, dampingFraction: 0.86), value: viewModel.isPDFSearchVisible)
+        .animation(.spring(response: 0.26, dampingFraction: 0.86), value: viewModel.layout)
     }
 
     private var findBar: some View {
@@ -116,7 +123,7 @@ struct PDFPreviewControls: View {
             TextField("", text: $pageInput)
                 .textFieldStyle(.plain)
                 .multilineTextAlignment(.trailing)
-                .frame(width: 30)
+                .frame(width: 28)
                 .onSubmit {
                     if let page = Int(pageInput) {
                         let clamped = min(max(1, page), max(1, viewModel.pdfPageCount))
