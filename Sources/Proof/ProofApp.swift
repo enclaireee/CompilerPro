@@ -16,7 +16,7 @@ public struct ProofApp: App {
         } defaultValue: {
             ProjectRef(mode: AppState.shared.defaultScratchpadMode, kind: .scratchpad(UUID()))
         }
-        .windowToolbarStyle(.unified)
+        .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1280, height: 820)
         .defaultLaunchBehavior(.presented)
         .restorationBehavior(.disabled)

@@ -44,13 +44,19 @@ public struct WorkspaceView: View {
                         .padding(.bottom, 14)
                 }
             }
+            .safeAreaInset(edge: .top, spacing: 0) {
+                LiquidGlassTopBar(
+                    viewModel: viewModel,
+                    appState: appState,
+                    columnVisibility: $columnVisibility
+                )
+            }
             .animation(.spring(response: 0.28, dampingFraction: 0.86), value: viewModel.isProblemsVisible)
         }
+        .ignoresSafeArea(.container, edges: .top)
+        .toolbar(removing: .sidebarToggle)
+        .toolbarVisibility(.hidden, for: .windowToolbar)
         .navigationTitle(viewModel.windowTitle)
-        .navigationSubtitle(viewModel.windowSubtitle)
-        .toolbar {
-            WorkspaceToolbar(viewModel: viewModel, appState: appState)
-        }
         .background(
             WindowStateBinder(
                 isEdited: viewModel.isDirty,

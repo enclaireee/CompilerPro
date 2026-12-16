@@ -76,22 +76,38 @@ public final class ProofTextView: NSTextView, NSTextStorageDelegate {
         let loc = selectedRange().location
         guard loc != NSNotFound, loc <= nsStr.length else { return }
 
+        let font = self.font ?? NSFont.monospacedSystemFont(ofSize: 13, weight: .regular)
+        let fontHeight = ceil(font.ascender - font.descender + font.leading)
+        let spacing = SyntaxHighlighter.editorLineSpacing
+        let pad = spacing * 0.5
+
         var lineRect: NSRect
         if loc >= nsStr.length, !layoutManager.extraLineFragmentRect.isEmpty {
             lineRect = layoutManager.extraLineFragmentRect
+            lineRect.size.height = fontHeight
         } else {
             let lineCharRange = nsStr.lineRange(for: NSRange(location: loc, length: 0))
             let glyphRange = layoutManager.glyphRange(forCharacterRange: lineCharRange, actualCharacterRange: nil)
-            lineRect = layoutManager.boundingRect(forGlyphRange: glyphRange, in: textContainer)
+            if glyphRange.length > 0 {
+                lineRect = layoutManager.boundingRect(forGlyphRange: glyphRange, in: textContainer)
+                // Remove trailing paragraph lineSpacing so we can distribute padding evenly top & bottom.
+                let isLastLine = NSMaxRange(lineCharRange) >= nsStr.length && !nsStr.substring(with: lineCharRange).hasSuffix("\n")
+                if !isLastLine && lineRect.height > fontHeight + 0.5 {
+                    lineRect.size.height -= spacing
+                }
+            } else {
+                lineRect = NSRect(x: 0, y: 0, width: bounds.width, height: fontHeight)
+            }
         }
-        if lineRect.height == 0 {
-            lineRect.size.height = (self.font?.pointSize ?? 13) * 1.45
+        if lineRect.height <= 0 {
+            lineRect.size.height = fontHeight
         }
-        lineRect.origin.y += self.textContainerInset.height
+        lineRect.origin.y += self.textContainerInset.height - pad
+        lineRect.size.height += pad * 2
         lineRect.origin.x = 0
         lineRect.size.width = self.bounds.width
 
-        NSColor.labelColor.withAlphaComponent(0.038).setFill()
+        NSColor.labelColor.withAlphaComponent(0.045).setFill()
         lineRect.fill()
     }
 

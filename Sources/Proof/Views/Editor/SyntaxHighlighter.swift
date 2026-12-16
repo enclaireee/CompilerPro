@@ -38,9 +38,12 @@ enum SyntaxHighlighter {
     private static let mdFenceRegex = try! NSRegularExpression(pattern: #"^(```|~~~)[^\n]*\n[\s\S]*?^\1[^\n]*$"#, options: [.anchorsMatchLines])
     private static let texVerbatimRegex = try! NSRegularExpression(pattern: #"\\begin\{(verbatim|lstlisting|minted)\*?\}[\s\S]*?\\end\{\1\*?\}"#)
 
+    static let editorLineSpacing: CGFloat = 5
+
     static func paragraphStyle() -> NSMutableParagraphStyle {
         let p = NSMutableParagraphStyle()
-        p.lineHeightMultiple = 1.32
+        p.lineHeightMultiple = 1.0
+        p.lineSpacing = editorLineSpacing
         return p
     }
 

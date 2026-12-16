@@ -87,13 +87,15 @@ public final class LineNumberRulerView: NSRulerView {
             let y = lineRect.minY + textView.textContainerInset.height - visibleRect.minY
             if y > bounds.height { break }
 
+            let textFont = textView.font ?? NSFont.monospacedSystemFont(ofSize: 13, weight: .regular)
+            let fontHeight = ceil(textFont.ascender - textFont.descender + textFont.leading)
             let label = "\(i + 1)" as NSString
             let attrs = (i + 1 == activeLine) ? activeAttrs : defaultAttrs
             let size = label.size(withAttributes: attrs)
-            label.draw(at: NSPoint(x: ruleThickness - size.width - 10, y: y + (lineRect.height - size.height) * 0.5), withAttributes: attrs)
+            label.draw(at: NSPoint(x: ruleThickness - size.width - 10, y: y + (fontHeight - size.height) * 0.5), withAttributes: attrs)
             if let isError = diagnosticLines[i + 1] {
                 (isError ? NSColor.systemRed : NSColor.systemYellow).setFill()
-                let dot = NSBezierPath(ovalIn: NSRect(x: 6, y: y + (lineRect.height - 6) * 0.5, width: 6, height: 6))
+                let dot = NSBezierPath(ovalIn: NSRect(x: 6, y: y + (fontHeight - 6) * 0.5, width: 6, height: 6))
                 dot.fill()
             }
             i += 1
