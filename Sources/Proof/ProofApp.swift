@@ -99,6 +99,14 @@ private struct AppCommands: Commands {
                 .disabled(workspace?.canPrintPDF != true)
         }
 
+        CommandGroup(replacing: .sidebar) {
+            Button(workspace?.isSidebarVisible == true ? "Hide Sidebar" : "Show Sidebar") {
+                workspace?.isSidebarVisible.toggle()
+            }
+            .keyboardShortcut("s", modifiers: [.command, .control])
+            .disabled(workspace == nil)
+        }
+
         CommandGroup(after: .sidebar) {
             Button("Go to Line…") { workspace?.presentGoToLine() }
                 .keyboardShortcut("l", modifiers: .command)

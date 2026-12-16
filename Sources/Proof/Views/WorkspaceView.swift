@@ -6,7 +6,6 @@ import SwiftUI
 public struct WorkspaceView: View {
     @Bindable var viewModel: WorkspaceViewModel
     @Bindable var appState: AppState
-    @State private var columnVisibility: NavigationSplitViewVisibility
     @State private var dismissedTexBanner = false
     @Environment(\.colorScheme) private var colorScheme
 
@@ -19,21 +18,27 @@ public struct WorkspaceView: View {
     public init(viewModel: WorkspaceViewModel, appState: AppState) {
         self.viewModel = viewModel
         self.appState = appState
-        // Adaptive chrome: hide sidebar for scratchpads & single files; show automatically for folders.
-        _columnVisibility = State(initialValue: viewModel.isFolderWorkspace ? .all : .detailOnly)
     }
 
     public var body: some View {
-        NavigationSplitView(columnVisibility: $columnVisibility) {
-            SidebarView(viewModel: viewModel, appState: appState)
-                .navigationSplitViewColumnWidth(min: 200, ideal: 248, max: 380)
-        } detail: {
-            VStack(spacing: 0) {
-                LiquidGlassTopBar(
-                    viewModel: viewModel,
-                    appState: appState,
-                    columnVisibility: $columnVisibility
-                )
+        VStack(spacing: 0) {
+            LiquidGlassTopBar(
+                viewModel: viewModel,
+                appState: appState
+            )
+
+            HStack(spacing: 0) {
+                if viewModel.isSidebarVisible {
+                    SidebarView(viewModel: viewModel, appState: appState)
+                        .frame(width: 248)
+                        .background(.ultraThinMaterial)
+                        .overlay(alignment: .trailing) {
+                            Rectangle()
+                                .fill(Color(nsColor: .separatorColor).opacity(0.22))
+                                .frame(width: 1)
+                        }
+                        .transition(.move(edge: .leading).combined(with: .opacity))
+                }
 
                 ZStack(alignment: .bottom) {
                     detailContent
@@ -52,11 +57,12 @@ public struct WorkspaceView: View {
                     }
                 }
             }
-            .ignoresSafeArea(.all, edges: .top)
-            .animation(.spring(response: 0.28, dampingFraction: 0.86), value: viewModel.isProblemsVisible)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .frame(minWidth: 740, minHeight: 500)
         .ignoresSafeArea(.all, edges: .top)
-        .toolbar(removing: .sidebarToggle)
+        .animation(.spring(response: 0.28, dampingFraction: 0.86), value: viewModel.isSidebarVisible)
+        .animation(.spring(response: 0.28, dampingFraction: 0.86), value: viewModel.isProblemsVisible)
         .navigationTitle(viewModel.windowTitle)
         .onChange(of: appState.texFound) { _, found in
             if found, viewModel.mode == .latex, viewModel.isScratchpad,

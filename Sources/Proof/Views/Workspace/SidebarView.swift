@@ -26,23 +26,48 @@ struct SidebarView: View {
     }
 
     var body: some View {
-        Group {
-            if viewModel.isScratchpad {
-                scratchpadSidebar
-            } else if viewModel.treeEntries.isEmpty {
-                ContentUnavailableView {
-                    Label("No Files", systemImage: "doc")
-                } description: {
-                    Text("Create a file to get started.")
-                } actions: {
-                    Button("New File…") { viewModel.createNewFile() }
-                    Button("New Folder…") { viewModel.createNewFolder() }
+        VStack(spacing: 0) {
+            if !viewModel.isScratchpad {
+                HStack(spacing: 6) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(.secondary)
+                    TextField("Filter Files", text: $filter)
+                        .textFieldStyle(.plain)
+                        .font(.callout)
+                    if !filter.isEmpty {
+                        Button { filter = "" } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.borderless)
+                    }
                 }
-            } else {
-                list
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(.primary.opacity(0.06), in: Capsule())
+                .padding(.horizontal, 12)
+                .padding(.top, 10)
+                .padding(.bottom, 6)
+            }
+
+            Group {
+                if viewModel.isScratchpad {
+                    scratchpadSidebar
+                } else if viewModel.treeEntries.isEmpty {
+                    ContentUnavailableView {
+                        Label("No Files", systemImage: "doc")
+                    } description: {
+                        Text("Create a file to get started.")
+                    } actions: {
+                        Button("New File…") { viewModel.createNewFile() }
+                        Button("New Folder…") { viewModel.createNewFolder() }
+                    }
+                } else {
+                    list
+                }
             }
         }
-        .searchable(text: $filter, placement: .sidebar, prompt: "Filter Files")
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if !viewModel.isScratchpad {
                 HStack(spacing: 6) {
@@ -109,6 +134,7 @@ struct SidebarView: View {
             }
         }
         .listStyle(.sidebar)
+        .scrollContentBackground(.hidden)
     }
 
     private var list: some View {
@@ -146,6 +172,7 @@ struct SidebarView: View {
             }
         }
         .listStyle(.sidebar)
+        .scrollContentBackground(.hidden)
         .contextMenu(forSelectionType: String.self) { paths in
             contextMenu(for: paths)
         } primaryAction: { paths in

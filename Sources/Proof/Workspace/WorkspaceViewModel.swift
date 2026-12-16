@@ -79,6 +79,7 @@ public final class WorkspaceViewModel {
     public var formatRequest: (id: UUID, kind: FormatKind)?
     public var editRequest: (id: UUID, range: NSRange, replacement: String)?
     public var layout: EditorLayout = .split
+    public var isSidebarVisible: Bool = false
 
     /// A file that changed on disk while the buffer had unsaved edits.
     public struct ExternalChange: Identifiable {
@@ -236,6 +237,7 @@ public final class WorkspaceViewModel {
         self.folder = ref.folder
         self.isScratchpad = ref.isScratchpad
         self.isFolderWorkspace = ref.isFolder
+        self.isSidebarVisible = ref.isFolder
         self.appState = appState
 
         if ref.isScratchpad {

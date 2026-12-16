@@ -8,24 +8,19 @@ import SwiftUI
 struct LiquidGlassTopBar: View {
     @Bindable var viewModel: WorkspaceViewModel
     var appState: AppState
-    @Binding var columnVisibility: NavigationSplitViewVisibility
 
     @State private var showWorkspaceHub = false
     @State private var isFullScreen = false
 
-    private var isSidebarVisible: Bool {
-        columnVisibility != .detailOnly
-    }
-
     private var leadingPadding: CGFloat {
-        (isSidebarVisible || isFullScreen) ? 14 : 74
+        isFullScreen ? 14 : 84
     }
 
     var body: some View {
         GeometryReader { geo in
             let width = geo.size.width
-            let isCompact = width < 920
-            let isUltraCompact = width < 720
+            let isCompact = width < 960
+            let isUltraCompact = width < 820
 
             ZStack {
                 WindowDragArea()
@@ -36,11 +31,11 @@ struct LiquidGlassTopBar: View {
                         HStack(spacing: 8) {
                             TopBarIconButton(
                                 systemImage: "sidebar.leading",
-                                help: isSidebarVisible ? "Hide Sidebar (⌃⌘S)" : "Show Sidebar (⌃⌘S)",
-                                isActive: isSidebarVisible
+                                help: viewModel.isSidebarVisible ? "Hide Sidebar (⌃⌘S)" : "Show Sidebar (⌃⌘S)",
+                                isActive: viewModel.isSidebarVisible
                             ) {
                                 withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
-                                    columnVisibility = isSidebarVisible ? .detailOnly : .all
+                                    viewModel.isSidebarVisible.toggle()
                                 }
                             }
                             .glassEffect(.regular.interactive(), in: Circle())
@@ -84,8 +79,9 @@ struct LiquidGlassTopBar: View {
                             }
                         }
                     }
-                    // Clear macOS traffic-light buttons only in windowed mode when sidebar is collapsed.
+                    // Clear macOS traffic-light buttons in windowed mode; flush left in full-screen.
                     .padding(.leading, leadingPadding)
+                    .animation(.easeOut(duration: 0.18), value: isFullScreen)
 
                     Spacer(minLength: 8)
 
