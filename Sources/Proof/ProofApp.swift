@@ -10,44 +10,19 @@ public struct ProofApp: App {
     public init() { AppSettings.registerDefaults() }
 
     public var body: some Scene {
-        // Xcode-style: a compact Welcome window, and one window per open project.
-        Window("Welcome to Proof", id: AppState.welcomeWindowID) {
-            WelcomeSceneContent(appState: appState)
+        // Scratchpad-first: launches straight into a live editor + preview window with zero folder gate.
+        WindowGroup(id: "project", for: ProjectRef.self) { $ref in
+            ProjectWindow(ref: ref, appState: appState)
+        } defaultValue: {
+            ProjectRef(mode: AppState.shared.defaultScratchpadMode, kind: .scratchpad(UUID()))
         }
-        .windowStyle(.hiddenTitleBar)
-        .windowResizability(.contentSize)
-        .windowBackgroundDragBehavior(.enabled)
+        .windowToolbarStyle(.unified)
+        .defaultSize(width: 1280, height: 820)
         .defaultLaunchBehavior(.presented)
         .restorationBehavior(.disabled)
         .commands { AppCommands(appState: appState) }
 
-        // Separate windows get native macOS tabs (Window ▸ Merge All Windows) and side-by-side tiling for free.
-        WindowGroup(id: "project", for: ProjectRef.self) { $ref in
-            if let ref {
-                ProjectWindow(ref: ref, appState: appState)
-            }
-        }
-        .windowToolbarStyle(.unified)
-        .defaultSize(width: 1280, height: 820)
-        .defaultLaunchBehavior(.suppressed)
-        // Our own session restore honours the "Reopen projects" setting.
-        .restorationBehavior(.disabled)
-
         Settings { SettingsView(appState: appState) }
-    }
-}
-
-private struct WelcomeSceneContent: View {
-    @Bindable var appState: AppState
-
-    var body: some View {
-        WelcomeView(appState: appState)
-            .frame(width: 820, height: 500)
-            .attachingWindowActions(appState)
-            .openingDroppedFiles(appState)
-            .sheet(isPresented: $appState.showNewProjectSheet) {
-                NewProjectSheet(appState: appState)
-            }
     }
 }
 
@@ -77,11 +52,19 @@ private struct AppCommands: Commands {
         }
 
         CommandGroup(replacing: .newItem) {
-            Button("New Project…") { appState.newProject() }
+            Button("New Scratchpad") { appState.newScratchpad() }
                 .keyboardShortcut("n", modifiers: .command)
-            Button("New File") { workspace?.createNewFile() }
+            Menu("New Scratchpad As") {
+                ForEach(WorkspaceMode.allCases) { mode in
+                    Button(mode.displayName) { appState.newScratchpad(mode: mode) }
+                }
+            }
+            Button("New Project Folder…") { appState.newProject() }
+                .keyboardShortcut("n", modifiers: [.command, .option, .shift])
+            Button("New File in Folder") { workspace?.createNewFile() }
                 .keyboardShortcut("n", modifiers: [.command, .shift])
-                .disabled(workspace == nil)
+                .disabled(workspace == nil || workspace?.isScratchpad == true)
+            Divider()
             Button("Open…") { appState.openPanel() }
                 .keyboardShortcut("o", modifiers: .command)
             Menu("Open Recent") {
@@ -94,13 +77,13 @@ private struct AppCommands: Commands {
             }
             Button("Open Quickly…") { workspace?.toggleQuickOpen() }
                 .keyboardShortcut("o", modifiers: [.command, .shift])
-                .disabled(workspace == nil)
+                .disabled(workspace == nil || workspace?.isScratchpad == true)
         }
 
         CommandGroup(replacing: .saveItem) {
-            Button("Save") { workspace?.save() }
+            Button(workspace?.isScratchpad == true ? "Save…" : "Save") { workspace?.save() }
                 .keyboardShortcut("s", modifiers: .command)
-                .disabled(workspace?.isDirty != true)
+                .disabled(workspace == nil || (workspace?.isScratchpad == false && workspace?.isDirty != true))
             Button("Export…") { workspace?.export() }
                 .keyboardShortcut("e", modifiers: [.command, .shift])
                 .disabled(workspace == nil)
@@ -119,7 +102,7 @@ private struct AppCommands: Commands {
         CommandGroup(after: .sidebar) {
             Button("Go to Line…") { workspace?.presentGoToLine() }
                 .keyboardShortcut("l", modifiers: .command)
-                .disabled(workspace?.currentFile == nil)
+                .disabled(workspace?.hasActiveDocument != true)
             Divider()
             Button(workspace?.isProblemsVisible == true ? "Hide Problems" : "Show Problems") {
                 workspace?.toggleProblems()
@@ -161,7 +144,7 @@ private struct AppCommands: Commands {
             Button("Set as Main File") {
                 if let file = workspace?.currentFile { workspace?.setAsMainFile(file) }
             }
-            .disabled(!isLatex || workspace?.currentFile == nil)
+            .disabled(!isLatex || workspace?.currentFile == nil || workspace?.isScratchpad == true)
             Button("Show in PDF") { workspace?.syncForward() }
                 .keyboardShortcut("j", modifiers: [.command, .option])
                 .disabled(!isLatex)
@@ -185,25 +168,19 @@ private struct AppCommands: Commands {
             Divider()
             Button("Clean Build Files…") { workspace?.cleanBuild() }
                 .keyboardShortcut("k", modifiers: [.command, .shift])
-                .disabled(!isLatex)
+                .disabled(!isLatex || workspace?.isScratchpad == true)
         }
 
         CommandGroup(replacing: .help) {
-            Button("Getting Started") { appState.openGettingStarted() }
+            Button("New Getting Started Scratchpad") { appState.openGettingStarted() }
             if let url = URL(string: "https://www.tug.org/mactex/") {
                 Link("Get MacTeX…", destination: url)
             }
         }
-
-        CommandGroup(after: .windowList) {
-            Divider()
-            Button("Welcome to Proof") { appState.showWelcome() }
-                .keyboardShortcut("1", modifiers: [.command, .shift])
-        }
     }
 }
 
-/// One project window. Lazily constructs and owns its view model for the window's lifetime.
+/// One workspace window (scratchpad, single file, or folder). Lazily constructs and owns its view model.
 private struct ProjectWindow: View {
     let ref: ProjectRef
     let appState: AppState
@@ -219,12 +196,10 @@ private struct ProjectWindow: View {
         }
         .attachingWindowActions(appState)
         .openingDroppedFiles(appState)
-        // Teardown happens on the window's real close (WorkspaceView's WindowStateBinder).
         .onAppear {
             if viewModel == nil {
                 let vm = WorkspaceViewModel(
-                    mode: ref.mode,
-                    folder: ref.folder,
+                    ref: ref,
                     initialFile: appState.takePendingFile(for: ref),
                     appState: appState
                 )
@@ -266,9 +241,9 @@ private struct FileDropTarget: ViewModifier {
         content
             .overlay {
                 if targeted {
-                    RoundedRectangle(cornerRadius: 10)
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
                         .strokeBorder(Color.accentColor, lineWidth: 3)
-                        .padding(4)
+                        .padding(6)
                         .allowsHitTesting(false)
                 }
             }
@@ -302,14 +277,13 @@ public final class ProofAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     public func application(_ application: NSApplication, open urls: [URL]) {
-        // Before the first window appears, AppState queues these and opens them instead of restoring.
         for url in urls where url.isFileURL {
             appState.openExternalPath(url.path)
         }
     }
 
     public func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
-        if !hasVisibleWindows { appState.showWelcome() }
+        if !hasVisibleWindows { appState.newScratchpad() }
         return false
     }
 

@@ -504,6 +504,7 @@ public final class TexProcessRunner: @unchecked Sendable {
     ///   - engine: "pdflatex", "xelatex" or "lualatex"; nil (or anything else) = `% !TEX program` detection.
     ///   - texbinOverride: user-chosen TeX bin folder (must contain latexmk).
     ///   - timeout: seconds before the build is stopped and `timedOut` is reported.
+    ///   - force: pass `-g` to `latexmk` so it always runs the engine instead of reusing a stale/failed build state.
     ///   - runID: id from `reserveRunID()`; nil = allocate one now. A reserved id that was cancelled
     ///     returns `cancelled`, one that is no longer current returns `superseded`; neither spawns.
     public func compile(
@@ -511,6 +512,7 @@ public final class TexProcessRunner: @unchecked Sendable {
         engine engineOverride: String? = nil,
         texbinOverride: String? = nil,
         timeout: TimeInterval = 300,
+        force: Bool = false,
         runID reservedID: Int? = nil
     ) throws -> CompileResult {
         let latexmk: String
@@ -617,10 +619,14 @@ public final class TexProcessRunner: @unchecked Sendable {
         // Prevent 79-column wrapping of file paths and warnings in the TeX log.
         env["max_print_line"] = "10000"
 
+        var arguments = ["-norc", flag, "-interaction=nonstopmode", "-file-line-error", "-synctex=1",
+                         "-no-shell-escape", "-outdir=\(TexService.outDir)"]
+        if force { arguments.append("-g") }
+        arguments.append("./" + rootName)
+
         let (pid, fd) = try Self.spawnInNewGroup(
             executable: latexmk,
-            arguments: ["-norc", flag, "-interaction=nonstopmode", "-file-line-error", "-synctex=1",
-                        "-no-shell-escape", "-outdir=\(TexService.outDir)", "./" + rootName],
+            arguments: arguments,
             environment: env,
             directory: dir
         )

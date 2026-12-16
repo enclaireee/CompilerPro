@@ -1,11 +1,10 @@
 import AppKit
 import SwiftUI
 
-/// Bottom build panel, the way Xcode and TeX editors put problems and logs: under
-/// the document, attached to the status bar, resizable from its top edge.
+/// Floating Liquid Glass build & diagnostics drawer hovering above the bottom status pill.
 struct BuildPanel: View {
     var viewModel: WorkspaceViewModel
-    @State private var height: CGFloat = 210
+    @State private var height: CGFloat = 220
     @State private var dragStartHeight: CGFloat?
     @State private var isHoveringHandle = false
     @State private var isCursorPushed = false
@@ -18,8 +17,8 @@ struct BuildPanel: View {
             })
         }
         .frame(height: height)
-        .background(.bar)
-        .overlay(alignment: .top) { Divider() }
+        .clipShape(RoundedRectangle(cornerRadius: LiquidGlass.panelRadius, style: .continuous))
+        .liquidGlassPanel(cornerRadius: LiquidGlass.panelRadius, shadowRadius: 18)
         .accessibilityElement(children: .contain)
         .onDisappear { updateResizeCursor(active: false) }
     }
@@ -37,11 +36,11 @@ struct BuildPanel: View {
     private var dragHandle: some View {
         ZStack {
             Color.clear
-                .frame(height: 9)
+                .frame(height: 11)
                 .contentShape(Rectangle())
             Capsule()
                 .fill(.tertiary)
-                .frame(width: 34, height: 3)
+                .frame(width: 38, height: 3.5)
                 .allowsHitTesting(false)
         }
         .gesture(
@@ -52,7 +51,7 @@ struct BuildPanel: View {
                         dragStartHeight = start
                         updateResizeCursor(active: true)
                     }
-                    height = min(560, max(120, start - value.translation.height))
+                    height = min(560, max(130, start - value.translation.height))
                 }
                 .onEnded { _ in
                     dragStartHeight = nil

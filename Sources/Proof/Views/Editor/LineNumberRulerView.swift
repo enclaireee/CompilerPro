@@ -54,7 +54,7 @@ public final class LineNumberRulerView: NSRulerView {
 
         let defaultAttrs: [NSAttributedString.Key: Any] = [
             .font: NSFont.monospacedDigitSystemFont(ofSize: numSize, weight: .regular),
-            .foregroundColor: NSColor.secondaryLabelColor.withAlphaComponent(0.65)
+            .foregroundColor: NSColor.secondaryLabelColor.withAlphaComponent(0.45)
         ]
         let activeAttrs: [NSAttributedString.Key: Any] = [
             .font: NSFont.monospacedDigitSystemFont(ofSize: numSize, weight: .semibold),

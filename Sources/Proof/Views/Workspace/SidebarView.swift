@@ -8,13 +8,13 @@ extension FileEntry {
 
 struct SidebarView: View {
     var viewModel: WorkspaceViewModel
+    var appState: AppState
     @State private var filter = ""
 
     private var selection: Binding<String?> {
         Binding(
             get: { viewModel.currentFile },
             set: { path in
-                // Folders only expand; a cancelled save prompt leaves `currentFile` unchanged, so the row reverts.
                 guard let path, !viewModel.isDirectory(path) else { return }
                 viewModel.openFile(path)
             }
@@ -27,7 +27,9 @@ struct SidebarView: View {
 
     var body: some View {
         Group {
-            if viewModel.treeEntries.isEmpty {
+            if viewModel.isScratchpad {
+                scratchpadSidebar
+            } else if viewModel.treeEntries.isEmpty {
                 ContentUnavailableView {
                     Label("No Files", systemImage: "doc")
                 } description: {
@@ -42,29 +44,70 @@ struct SidebarView: View {
         }
         .searchable(text: $filter, placement: .sidebar, prompt: "Filter Files")
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            VStack(spacing: 0) {
-                Divider()
-                HStack {
+            if !viewModel.isScratchpad {
+                HStack(spacing: 6) {
                     Menu {
                         Button("New File…") { viewModel.createNewFile() }
                         Button("New Folder…") { viewModel.createNewFolder() }
+                        Divider()
+                        Button("Open Folder…") { appState.openPanel() }
                     } label: {
                         Image(systemName: "plus")
-                            .frame(width: 28, height: 28)
-                            .contentShape(Rectangle())
+                            .font(.system(size: 12, weight: .semibold))
+                            .frame(width: 26, height: 24)
+                            .contentShape(Capsule())
                     }
                     .menuStyle(.borderlessButton)
                     .menuIndicator(.hidden)
                     .fixedSize()
                     .help("New File or Folder")
                     .accessibilityLabel("New")
-                    Spacer()
+
+                    Spacer(minLength: 0)
                 }
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
             }
-            .background(.bar)
         }
+    }
+
+    private var scratchpadSidebar: some View {
+        List {
+            Section {
+                VStack(alignment: .leading, spacing: 8) {
+                    Label("Scratchpad Mode", systemImage: "square.and.pencil")
+                        .font(.callout.weight(.semibold))
+                        .foregroundStyle(viewModel.mode.brandTint)
+                    Text("Write freely without creating a folder. Save whenever you're ready.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: 6) {
+                        Button("Save…") { viewModel.save() }
+                            .glassProminentButtonStyle()
+                            .controlSize(.small)
+                        Button("Open…") { appState.openPanel() }
+                            .glassButtonStyle()
+                            .controlSize(.small)
+                    }
+                }
+                .padding(.vertical, 4)
+            }
+
+            if viewModel.mode != .mermaid {
+                Section("Outline") {
+                    if viewModel.outlineHeadings.isEmpty {
+                        Text("No Headings")
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(viewModel.outlineHeadings) { heading in
+                            outlineRow(heading)
+                        }
+                    }
+                }
+            }
+        }
+        .listStyle(.sidebar)
     }
 
     private var list: some View {
@@ -129,7 +172,11 @@ struct SidebarView: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .listRowBackground(isActive ? Color.accentColor.opacity(0.15) : nil)
+        .listRowBackground(
+            isActive
+                ? RoundedRectangle(cornerRadius: 6, style: .continuous).fill(viewModel.mode.brandTint.opacity(0.16))
+                : nil
+        )
         .help("Go to line \(heading.line)")
         .accessibilityLabel("\(heading.title), line \(heading.line)")
         .accessibilityAddTraits(isActive ? .isSelected : [])

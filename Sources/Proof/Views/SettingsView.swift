@@ -45,6 +45,7 @@ struct SettingsView: View {
 
     @AppStorage(AppSettings.appearance) private var appearance = AppThemePreference.auto.rawValue
     @AppStorage(AppSettings.restoreSession) private var restoreSession = true
+    @AppStorage(AppSettings.lastScratchpadMode) private var defaultScratchpadMode = WorkspaceMode.markdown.rawValue
     @AppStorage(AppSettings.editorFontSize) private var fontSize = 13.0
     @AppStorage(AppSettings.showLineNumbers) private var showLineNumbers = true
     @AppStorage(AppSettings.wrapLines) private var wrapLines = true
@@ -63,7 +64,12 @@ struct SettingsView: View {
                         Text(p == .auto ? "System" : p.label).tag(p.rawValue)
                     }
                 }
-                Toggle("Reopen last project on launch", isOn: $restoreSession)
+                Picker("New scratchpad mode", selection: $defaultScratchpadMode) {
+                    ForEach(WorkspaceMode.allCases) { m in
+                        Text(m.displayName).tag(m.rawValue)
+                    }
+                }
+                Toggle("Reopen last folder on launch", isOn: $restoreSession)
             }
             .tabItem { Label("General", systemImage: "gearshape") }
 

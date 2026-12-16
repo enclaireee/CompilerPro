@@ -44,6 +44,10 @@ extension WorkspaceViewModel {
 
     public func jumpToProblem(_ diag: TexDiagnostic) {
         selectedProblemID = diag.id
+        if isScratchpad {
+            revealLineInEditor(max(1, diag.line))
+            return
+        }
         guard let target = diag.file.isEmpty ? rootTexPath : diag.file else { return }
         openFile(target, revealLine: max(1, diag.line))
     }
@@ -178,7 +182,7 @@ extension WorkspaceViewModel {
             stopCompile()
             return
         }
-        guard currentFile != nil else {
+        guard hasActiveDocument else {
             showToast("Open a .tex file first")
             return
         }
@@ -186,7 +190,11 @@ extension WorkspaceViewModel {
             offerTeXSetup()
             return
         }
-        guard writeToDisk() else { return }
+        if !isScratchpad {
+            guard writeToDisk() else { return }
+        } else {
+            flushText()
+        }
         startCompile(announceMissingRoot: true)
     }
 
@@ -210,42 +218,105 @@ extension WorkspaceViewModel {
         isCompiling = false
     }
 
+    /// Writes the scratchpad buffer into an invisible temporary directory so `latexmk` can compile it
+    /// without ever forcing the user to create a project folder.
+    private func materializeScratchTexFile() -> (root: String, folder: String)? {
+        flushText()
+        let dir: URL
+        if let existing = scratchBuildDir {
+            dir = existing
+        } else {
+            let tmp = FileManager.default.temporaryDirectory
+                .appendingPathComponent("ProofScratch-\(windowID.uuidString)", isDirectory: true)
+            do {
+                try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+                scratchBuildDir = tmp
+                dir = tmp
+            } catch {
+                showToast("Couldn't prepare temporary build folder: \(error.localizedDescription)", isError: true)
+                return nil
+            }
+        }
+        let texURL = dir.appendingPathComponent("scratch.tex")
+        do {
+            try FileService.atomicWriteText(path: texURL.path, contents: editorText, format: textFormat)
+            return (texURL.path, dir.path)
+        } catch {
+            showToast("Couldn't write temporary LaTeX buffer: \(error.localizedDescription)", isError: true)
+            return nil
+        }
+    }
+
     /// Starts a build of the current file's root (honoring `preferredMainFile`); restarts any running build.
     internal func startCompile(announceMissingRoot: Bool) {
-        guard mode == .latex, let file = currentFile else { return }
-        let info = resolvedRootAndEngine(for: file)
-        guard let root = info.root else {
-            isSnippetMode = true
-            if announceMissingRoot {
-                showToast("No \\documentclass: previewing math snippets live. Add \\documentclass to compile.")
+        guard mode == .latex else { return }
+
+        let root: String
+        let buildFolder: String
+        let resolvedEngine: String
+
+        if isScratchpad {
+            flushText()
+            guard editorText.contains("\\documentclass") else {
+                isSnippetMode = true
+                if announceMissingRoot {
+                    showToast("No \\documentclass: previewing math snippets live. Add \\documentclass to compile.")
+                }
+                return
             }
-            return
-        }
-        guard appState.texFound || texPathOverride != nil else {
-            if announceMissingRoot {
-                showToast("LaTeX isn't installed. Install MacTeX to build PDFs.", isError: true)
+            guard appState.texFound || texPathOverride != nil else {
+                isSnippetMode = true
+                if announceMissingRoot {
+                    showToast("LaTeX isn't installed. Install MacTeX to build PDFs.", isError: true)
+                }
+                return
             }
-            return
+            guard let mat = materializeScratchTexFile() else { return }
+            root = mat.root
+            buildFolder = mat.folder
+            resolvedEngine = TexService.resolveRootAndEngine(file: root, workspaceRoot: buildFolder).engine
+        } else {
+            guard let file = currentFile else { return }
+            let info = resolvedRootAndEngine(for: file)
+            guard let r = info.root else {
+                isSnippetMode = true
+                if announceMissingRoot {
+                    showToast("No \\documentclass: previewing math snippets live. Add \\documentclass to compile.")
+                }
+                return
+            }
+            guard appState.texFound || texPathOverride != nil else {
+                if announceMissingRoot {
+                    showToast("LaTeX isn't installed. Install MacTeX to build PDFs.", isError: true)
+                }
+                return
+            }
+            root = r
+            buildFolder = folder
+            resolvedEngine = info.engine
         }
 
         isSnippetMode = false
         rootTexPath = root
-        texEngine = info.engine
+        texEngine = resolvedEngine
 
         let runID = texRunner.reserveRunID()
         latestRunID = runID
         isCompiling = true
         let manual = announceMissingRoot
+        // Force latexmk (-g) on explicit manual compiles or when the previous build didn't succeed,
+        // so switching TeX distributions, installing packages via tlmgr, or clicking Build never
+        // gets stuck showing a stale "Nothing changed since the last build, which failed" log.
+        let forceCompile = manual || (compileResult?.ok != true)
 
         let runner = texRunner
         let engine = engineOverride
         let texbin = texPathOverride
-        let folder = folder
         Task { [weak self] in
             let (outcome, logLines, pdf) = await Task.detached(priority: .userInitiated) {
-                let outcome = Result { try runner.compile(root: root, engine: engine, texbinOverride: texbin, runID: runID) }
+                let outcome = Result { try runner.compile(root: root, engine: engine, texbinOverride: texbin, force: forceCompile, runID: runID) }
                 let usable = (try? outcome.get()).flatMap { $0.cancelled || $0.superseded ? nil : $0 }
-                let logLines = usable.map { BuildLog.parse($0.log, root: folder) } ?? []
+                let logLines = usable.map { BuildLog.parse($0.log, root: buildFolder) } ?? []
                 let pdf = UncheckedBox(value: usable?.pdfPath.flatMap { PDFDocument(url: URL(fileURLWithPath: $0)) })
                 return (outcome, logLines, pdf)
             }.value
@@ -298,7 +369,8 @@ extension WorkspaceViewModel {
 
     public func syncForward() {
         guard mode == .latex else { return }
-        guard let file = currentFile, let pdf = activePdfPath, pdfDocument != nil else {
+        let file = isScratchpad ? rootTexPath : currentFile
+        guard let file, let pdf = activePdfPath, pdfDocument != nil else {
             showToast("Compile first to generate a PDF")
             return
         }
@@ -328,7 +400,11 @@ extension WorkspaceViewModel {
             }.value
             guard let self else { return }
             if let loc {
-                self.openFile(loc.file, revealLine: loc.line)
+                if self.isScratchpad {
+                    self.revealLineInEditor(loc.line)
+                } else {
+                    self.openFile(loc.file, revealLine: loc.line)
+                }
             } else {
                 self.showToast("No source line found for that PDF location")
             }

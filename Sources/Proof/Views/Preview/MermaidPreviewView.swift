@@ -45,19 +45,15 @@ public struct MermaidPreviewView: View {
                         .foregroundStyle(.red)
                     Text(err)
                         .font(.system(size: 11.5, design: .monospaced))
-                        .foregroundStyle(.red)
+                        .foregroundStyle(.primary)
                         .lineLimit(5)
                         .textSelection(.enabled)
                     Spacer()
                 }
                 .padding(12)
-                .background(.ultraThinMaterial)
-                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .strokeBorder(Color.red.opacity(0.4), lineWidth: 1)
-                )
-                .padding(14)
+                .liquidGlassPanel(cornerRadius: 12, tint: .red.opacity(0.24), shadowRadius: 12)
+                .padding(.horizontal, 14)
+                .padding(.bottom, 50)
             }
         }
         .onChange(of: viewModel.mermaidExportRequest?.id) { _, newID in

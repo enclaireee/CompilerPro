@@ -10,23 +10,21 @@ public struct LatexSnippetPreviewView: View {
     }
 
     public var body: some View {
-        VStack(spacing: 0) {
+        ZStack(alignment: .top) {
+            LatexSnippetWebCanvas(blocks: TexService.mathBlocks(text: sourceText))
+
             HStack(spacing: 6) {
                 Image(systemName: "function")
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Color.accentColor)
-                Text("Snippet Mode — No \\documentclass detected. Rendering live with KaTeX. Add \\documentclass for full PDF + SyncTeX.")
-                    .font(.system(size: 11.5))
+                    .foregroundStyle(WorkspaceMode.latex.brandTint)
+                Text("Live KaTeX Math · Add \\documentclass for full PDF")
+                    .font(.caption)
                     .foregroundStyle(.secondary)
-                Spacer()
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 7)
-            .background(.bar)
-
-            Divider()
-
-            LatexSnippetWebCanvas(blocks: TexService.mathBlocks(text: sourceText))
+            .padding(.horizontal, 12)
+            .padding(.vertical, 5.5)
+            .liquidGlassCapsule(shadowRadius: 8)
+            .padding(.top, 10)
         }
     }
 }

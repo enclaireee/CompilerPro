@@ -28,9 +28,27 @@ public enum EditorLayout: String, CaseIterable {
 @MainActor
 @Observable
 public final class WorkspaceViewModel {
-    public let mode: WorkspaceMode
-    public let folder: String
+    public let windowID = UUID()
+    public let initialRef: ProjectRef
+    public var mode: WorkspaceMode
+    public var folder: String
+    public var isScratchpad: Bool
+    public var isFolderWorkspace: Bool
     @ObservationIgnored public unowned let appState: AppState
+
+    // Scratchpad per-mode buffers so switching LaTeX / Mermaid / Markdown never loses drafts.
+    @ObservationIgnored internal var scratchBuffers: [WorkspaceMode: String] = [:]
+    @ObservationIgnored internal var scratchEditedModes: Set<WorkspaceMode> = []
+    @ObservationIgnored internal var scratchBuildDir: URL?
+
+    public var hasActiveDocument: Bool { isScratchpad || currentFile != nil }
+
+    public var editorFileKey: String? {
+        if isScratchpad {
+            return "scratch://\(windowID.uuidString)/\(mode.rawValue)"
+        }
+        return currentFile
+    }
 
     // Window feedback
     public var statusMessage: String?
@@ -170,12 +188,32 @@ public final class WorkspaceViewModel {
     }
 
     public var folderName: String {
-        (folder as NSString).lastPathComponent
+        if isScratchpad { return "Scratchpad" }
+        return (folder as NSString).lastPathComponent
     }
 
     public var currentFileName: String {
+        if isScratchpad { return mode.defaultFileName }
         guard let currentFile else { return folderName }
         return (currentFile as NSString).lastPathComponent
+    }
+
+    /// Window title adapted to scratchpad, single-file, or folder workspace.
+    public var windowTitle: String {
+        if isScratchpad { return "Scratchpad" }
+        if !isFolderWorkspace { return currentFileName }
+        return folderName
+    }
+
+    /// Window subtitle adapted to workspace kind.
+    public var windowSubtitle: String {
+        if isScratchpad {
+            return isDirty ? "Edited · \(mode.shortLabel)" : "\(mode.shortLabel) · Unsaved"
+        }
+        if !isFolderWorkspace {
+            return (folder as NSString).abbreviatingWithTildeInPath
+        }
+        return currentRelativePath
     }
 
     /// Path of the current file relative to the project folder (window subtitle).
@@ -185,41 +223,85 @@ public final class WorkspaceViewModel {
     }
 
     public func relativePath(_ path: String) -> String {
+        guard !folder.isEmpty else { return (path as NSString).lastPathComponent }
         let prefix = folder.hasSuffix("/") ? folder : folder + "/"
         return path.hasPrefix(prefix) ? String(path.dropFirst(prefix.count)) : (path as NSString).lastPathComponent
     }
 
     // MARK: - Init / teardown
 
-    public init(mode: WorkspaceMode, folder: String, initialFile: String?, appState: AppState) {
-        self.mode = mode
-        self.folder = folder
+    public init(ref: ProjectRef, initialFile: String?, appState: AppState) {
+        self.initialRef = ref
+        self.mode = ref.mode
+        self.folder = ref.folder
+        self.isScratchpad = ref.isScratchpad
+        self.isFolderWorkspace = ref.isFolder
         self.appState = appState
 
-        // Scan off the main actor so a huge folder opens its window at once; the file follows.
-        treeGeneration += 1
-        let generation = treeGeneration
-        let root = folder
-        let extensions = mode.browsableExtensions
-        initialLoadTask = Task { [weak self] in
-            let scan = Task.detached(priority: .userInitiated) {
-                FileService.listTree(root: root, extensions: extensions)
+        if ref.isScratchpad {
+            let starter = ref.mode.scratchpadStarter
+            self.scratchBuffers[ref.mode] = starter
+            self.editorText = starter
+            self.savedText = starter
+            self.isDirty = false
+            self.isOpeningProject = false
+            self.wordCount = Self.countWords(starter)
+            self.updateOutlineImmediately()
+
+            if ref.mode == .latex {
+                self.prepareLatexScratchpadPreview()
             }
-            let entries = await withTaskCancellationHandler { await scan.value } onCancel: { scan.cancel() }
-            guard let self, !Task.isCancelled else { return }
-            let files = FileService.flattenFiles(entries)
-            if self.treeGeneration == generation {
-                self.applyTree(entries, flatFiles: files)
+        } else {
+            // Scan off the main actor so a huge folder opens its window at once; the file follows.
+            treeGeneration += 1
+            let generation = treeGeneration
+            let root = ref.folder
+            let extensions = ref.mode.browsableExtensions
+            let targetFile = ref.singleFilePath ?? initialFile
+            initialLoadTask = Task { [weak self] in
+                if !ref.isFolder, let targetFile {
+                    await MainActor.run { [weak self] in
+                        guard let self, !Task.isCancelled else { return }
+                        self.isOpeningProject = false
+                        self.openFile(targetFile)
+                        if self.mode == .latex, !self.isSnippetMode, self.rootTexPath != nil, self.pdfDocument == nil,
+                           self.appState.texFound {
+                            self.startCompile(announceMissingRoot: false)
+                        }
+                    }
+                    // Also lazily populate sibling files so if user toggles sidebar, it's ready.
+                    let scan = Task.detached(priority: .utility) {
+                        FileService.listTree(root: root, extensions: extensions)
+                    }
+                    let entries = await withTaskCancellationHandler { await scan.value } onCancel: { scan.cancel() }
+                    guard let self, !Task.isCancelled else { return }
+                    let files = FileService.flattenFiles(entries)
+                    if self.treeGeneration == generation {
+                        self.applyTree(entries, flatFiles: files)
+                    }
+                    return
+                }
+
+                let scan = Task.detached(priority: .userInitiated) {
+                    FileService.listTree(root: root, extensions: extensions)
+                }
+                let entries = await withTaskCancellationHandler { await scan.value } onCancel: { scan.cancel() }
+                guard let self, !Task.isCancelled else { return }
+                let files = FileService.flattenFiles(entries)
+                if self.treeGeneration == generation {
+                    self.applyTree(entries, flatFiles: files)
+                }
+                defer { self.isOpeningProject = false }
+                guard self.currentFile == nil else { return }
+                if let candidate = self.resolveInitialFile(requested: targetFile, files: files) {
+                    self.openFile(candidate)
+                }
+                if self.mode == .latex, !self.isSnippetMode, self.rootTexPath != nil, self.pdfDocument == nil,
+                   self.appState.texFound {
+                    self.startCompile(announceMissingRoot: false)
+                }
             }
-            defer { self.isOpeningProject = false }
-            guard self.currentFile == nil else { return }
-            if let candidate = self.resolveInitialFile(requested: initialFile, files: files) {
-                self.openFile(candidate)
-            }
-            if mode == .latex, !self.isSnippetMode, self.rootTexPath != nil, self.pdfDocument == nil,
-               self.appState.texFound {
-                self.startCompile(announceMissingRoot: false)
-            }
+            startWatchingFolder()
         }
 
         focusObserver = NotificationCenter.default.addObserver(
@@ -231,8 +313,57 @@ public final class WorkspaceViewModel {
                 self?.handleWindowFocus()
             }
         }
+    }
 
-        startWatchingFolder()
+    public func switchScratchpadMode(to newMode: WorkspaceMode) {
+        guard isScratchpad, newMode != mode else { return }
+        flushText()
+        scratchBuffers[mode] = editorText
+        if isDirty { scratchEditedModes.insert(mode) }
+
+        stopCompile()
+        mode = newMode
+        appState.setLastScratchpadMode(newMode)
+
+        let nextText = scratchBuffers[newMode] ?? newMode.scratchpadStarter
+        scratchBuffers[newMode] = nextText
+        editorText = nextText
+        savedText = scratchEditedModes.contains(newMode) ? "" : nextText
+        pendingText = nil
+        isDirty = scratchEditedModes.contains(newMode)
+        wordCount = Self.countWords(nextText)
+        cursorLine = 1
+        cursorCol = 1
+        topVisibleLine = 1
+
+        // Reset mode-specific preview state
+        mermaidError = nil
+        mermaidZoom = 1.0
+        mermaidPan = .zero
+        isProblemsVisible = false
+        isPDFSearchVisible = false
+
+        updateOutlineImmediately()
+        if newMode == .latex {
+            prepareLatexScratchpadPreview()
+        }
+    }
+
+    internal func prepareLatexScratchpadPreview() {
+        let hasDocClass = editorText.contains("\\documentclass")
+        if hasDocClass && appState.texFound {
+            isSnippetMode = false
+            startCompile(announceMissingRoot: false)
+        } else {
+            isSnippetMode = true
+        }
+    }
+
+    internal func cleanupScratchBuildDir() {
+        if let dir = scratchBuildDir {
+            try? FileManager.default.removeItem(at: dir)
+            scratchBuildDir = nil
+        }
     }
 
     public func teardown() {
@@ -245,6 +376,7 @@ public final class WorkspaceViewModel {
         folderWatchDebounce?.cancel()
         stopWatchingFile()
         stopWatchingFolder()
+        cleanupScratchBuildDir()
         latestRunID = -1
         texRunner.cancelCompile()
         if let focusObserver {
@@ -298,7 +430,7 @@ public final class WorkspaceViewModel {
     public func onTextEdited(_ newText: String) {
         pendingText = newText
         // Flip isDirty immediately so ⌘S is never disabled during the 90 ms publish debounce.
-        if !isDirty, currentFile != nil {
+        if !isDirty, hasActiveDocument {
             isDirty = true
         }
         textFlushTask?.cancel()
@@ -317,7 +449,14 @@ public final class WorkspaceViewModel {
         guard let text = pendingText else { return }
         pendingText = nil
         if editorText != text { editorText = text }
-        isDirty = currentFile != nil && text != savedText
+        if isScratchpad {
+            scratchBuffers[mode] = text
+            let changed = text != savedText
+            isDirty = changed
+            if changed { scratchEditedModes.insert(mode) }
+        } else {
+            isDirty = currentFile != nil && text != savedText
+        }
         wordCount = Self.countWords(text)
         updateOutlineImmediately()
         scheduleRecoveryCopy()
@@ -344,7 +483,7 @@ public final class WorkspaceViewModel {
     }
 
     internal func updateOutlineImmediately() {
-        guard mode != .mermaid, currentFile != nil else {
+        guard mode != .mermaid, hasActiveDocument else {
             outlineHeadings = []
             activeOutlineLine = nil
             return
@@ -363,8 +502,9 @@ public final class WorkspaceViewModel {
 
     // MARK: - Live File Watching & External Changes
 
-    private func startWatchingFolder() {
+    internal func startWatchingFolder() {
         stopWatchingFolder()
+        guard !folder.isEmpty else { return }
         let fd = open(folder, O_EVTONLY)
         guard fd >= 0 else { return }
         let source = DispatchSource.makeFileSystemObjectSource(
@@ -439,9 +579,9 @@ public final class WorkspaceViewModel {
     }
 
     internal func handleWindowFocus() {
-        refreshTree()
+        if !isScratchpad { refreshTree() }
         flushText()
-        guard let file = currentFile else { return }
+        guard !isScratchpad, let file = currentFile else { return }
         checkExternalDiskChange(for: file)
     }
 

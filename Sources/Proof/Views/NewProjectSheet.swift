@@ -86,11 +86,15 @@ struct NewProjectSheet: View {
 
             HStack {
                 Spacer()
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Create") {
+                Button("Cancel") { dismiss() }
+                    .glassButtonStyle()
+                    .keyboardShortcut(.cancelAction)
+                Button("Create Folder") {
                     appState.createProject(mode: mode, name: trimmedName, in: location)
                     dismiss()
                 }
+                .glassProminentButtonStyle()
+                .tint(mode.brandTint)
                 .keyboardShortcut(.defaultAction)
                 .disabled(invalid || exists)
             }

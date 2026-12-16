@@ -69,6 +69,20 @@ final class TexServiceTests: XCTestCase {
         XCTAssertGreaterThan(res.log.count, 250_000)
     }
 
+    func testForcePassesDashGToLatexmk() throws {
+        let (runner, root) = try fakeLatexmk("""
+        echo "ARGS:$*"
+        exit 0
+        """)
+        let forced = try runner.compile(root: root, force: true)
+        XCTAssertTrue(forced.ok)
+        XCTAssertTrue(forced.log.contains(" -g "), "Expected -g flag in args: \(forced.log)")
+
+        let normal = try runner.compile(root: root, force: false)
+        XCTAssertTrue(normal.ok)
+        XCTAssertFalse(normal.log.contains(" -g "), "Did not expect -g flag in args: \(normal.log)")
+    }
+
     func testSkippedFailedBuildShowsPreviousLog() throws {
         let buildDir = dir.appendingPathComponent(TexService.outDir)
         try FileManager.default.createDirectory(at: buildDir, withIntermediateDirectories: true)
@@ -315,7 +329,8 @@ final class TexServiceTests: XCTestCase {
 
     func testExplainer() {
         XCTAssertNotNil(DiagnosticExplainer.explain("Undefined control sequence."))
-        XCTAssertTrue(DiagnosticExplainer.explain("LaTeX Error: File `tikzz.sty' not found.")?.contains("tikzz.sty") ?? false)
+        XCTAssertTrue(DiagnosticExplainer.explain("LaTeX Error: File `tikzz.sty' not found.")?.contains("sudo tlmgr install tikzz") ?? false)
+        XCTAssertTrue(DiagnosticExplainer.explain("Package pgfkeys Error: I do not know the key '/tikz/garisbantu' and I am going to ignore it.")?.contains("TikZ/PGFPlots") ?? false)
         XCTAssertTrue(DiagnosticExplainer.explain("LaTeX Error: \\begin{itemize} on input line 3 ended by \\end{document}.")?.contains("mismatched") ?? false)
         XCTAssertTrue(DiagnosticExplainer.explain("LaTeX Error: Environment alignn undefined.")?.contains("environment") ?? false)
         XCTAssertTrue(DiagnosticExplainer.explain("Reference `x' on page 1 undefined on input line 3.")?.contains("\\ref") ?? false)

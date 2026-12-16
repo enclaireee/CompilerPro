@@ -84,6 +84,8 @@ public struct NativeCodeEditorView: NSViewRepresentable {
         scrollView.drawsBackground = true
         scrollView.backgroundColor = .textBackgroundColor
         scrollView.usesPredominantAxisScrolling = false
+        scrollView.automaticallyAdjustsContentInsets = false
+        scrollView.contentInsets = NSEdgeInsets(top: 0, left: 0, bottom: 56, right: 0)
 
         let contentSize = scrollView.contentSize
         let textStorage = NSTextStorage()
@@ -117,7 +119,7 @@ public struct NativeCodeEditorView: NSViewRepresentable {
         textView.textColor = .labelColor
         textView.backgroundColor = .textBackgroundColor
         textView.insertionPointColor = .controlAccentColor
-        textView.textContainerInset = NSSize(width: 10, height: 14)
+        textView.textContainerInset = NSSize(width: 20, height: 22)
         textView.delegate = context.coordinator
         textView.mode = mode
         textStorage.delegate = textView

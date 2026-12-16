@@ -112,12 +112,12 @@ extension WorkspaceViewModel {
     }
 
     public func exportMarkdownPDF() {
-        guard currentFile != nil else {
+        guard hasActiveDocument else {
             showToast("Open a Markdown file first")
             return
         }
         flushText()
-        let stem = currentFile.map { (($0 as NSString).lastPathComponent as NSString).deletingPathExtension } ?? "document"
+        let stem = currentFile.map { (($0 as NSString).lastPathComponent as NSString).deletingPathExtension } ?? "Untitled"
         let panel = NSSavePanel()
         panel.title = "Export PDF"
         panel.nameFieldStringValue = "\(stem).pdf"

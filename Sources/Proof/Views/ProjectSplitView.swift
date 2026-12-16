@@ -62,7 +62,6 @@ struct ProjectSplitView<Leading: View, Trailing: View>: NSViewRepresentable {
             guard let leadingHost, let trailingHost else { return }
             let showsBoth = showsLeading && showsTrailing
             if lastShowsBoth && !showsBoth {
-                // Only remember a sane divider position; a collapsed pane has width 0.
                 let width = split.bounds.width
                 if width > 200 {
                     let x = split.subviews.first?.frame.maxX ?? split.bounds.width / 2
@@ -108,16 +107,33 @@ struct ProjectSplitView<Leading: View, Trailing: View>: NSViewRepresentable {
         ) -> Bool {
             false
         }
-
     }
 }
 
-private let minimumPaneWidth: CGFloat = 220
+private let minimumPaneWidth: CGFloat = 240
 
-/// NSSplitView subclass that gives the divider a sensible initial position once the
-/// window has a real width. Doing this in `makeNSView` runs while bounds are zero.
+/// Seamless NSSplitView subclass: removes the harsh full-height center divider line
+/// while keeping a smooth, generous drag target between Editor and Preview.
 final class SplitView: NSSplitView {
     private var didPlaceInitialDivider = false
+
+    override var dividerThickness: CGFloat { 1 }
+
+    override var dividerColor: NSColor { .clear }
+
+    override func drawDivider(in rect: NSRect) {
+        // Intentionally draw a whisper-faint, inset hairline instead of a heavy full-height bar.
+        let insetY: CGFloat = 24
+        guard rect.height > insetY * 2 else { return }
+        let lineRect = NSRect(
+            x: rect.midX - 0.5,
+            y: rect.minY + insetY,
+            width: 1,
+            height: rect.height - insetY * 2
+        )
+        NSColor.separatorColor.withAlphaComponent(0.14).setFill()
+        lineRect.fill()
+    }
 
     override func layout() {
         super.layout()

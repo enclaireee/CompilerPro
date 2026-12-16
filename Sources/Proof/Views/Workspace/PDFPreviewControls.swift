@@ -1,30 +1,35 @@
 import ProofCore
 import SwiftUI
 
-/// Floating controls over the PDF: find, and a Preview-style page field.
+/// Floating Liquid Glass controls over the PDF: Find bar and page navigator capsule.
 struct PDFPreviewControls: View {
     @Bindable var viewModel: WorkspaceViewModel
     @FocusState private var findFocused: Bool
     @State private var pageInput = ""
 
     var body: some View {
-        VStack(spacing: 8) {
-            HStack {
+        GlassGroup(spacing: 8) {
+            VStack(spacing: 8) {
+                HStack {
+                    Spacer(minLength: 0)
+                    if viewModel.isPDFSearchVisible {
+                        findBar
+                            .transition(.opacity.combined(with: .move(edge: .top)))
+                    }
+                }
                 Spacer(minLength: 0)
-                if viewModel.isPDFSearchVisible {
-                    findBar
-                        .transition(.opacity.combined(with: .move(edge: .top)))
+                HStack {
+                    Spacer(minLength: 0)
+                    if viewModel.pdfPageCount > 1 {
+                        pageBar
+                    }
                 }
             }
-            Spacer(minLength: 0)
-            HStack {
-                Spacer(minLength: 0)
-                if viewModel.pdfPageCount > 1 {
-                    pageBar
-                }
-            }
+            .padding(.top, 12)
+            .padding(.horizontal, 12)
+            // Keep clear of the floating bottom status HUD.
+            .padding(.bottom, 50)
         }
-        .padding(10)
         .onChange(of: viewModel.isPDFSearchVisible) { _, visible in
             if visible {
                 findFocused = true
@@ -35,12 +40,13 @@ struct PDFPreviewControls: View {
             pageInput = "\(page)"
         }
         .onAppear { pageInput = "\(viewModel.pdfPage)" }
-        .animation(.easeInOut(duration: 0.15), value: viewModel.isPDFSearchVisible)
+        .animation(.spring(response: 0.24, dampingFraction: 0.86), value: viewModel.isPDFSearchVisible)
     }
 
     private var findBar: some View {
         HStack(spacing: 6) {
             Image(systemName: "magnifyingglass")
+                .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(.secondary)
             TextField("Find in PDF", text: $viewModel.pdfSearchQuery)
                 .textFieldStyle(.plain)
@@ -62,23 +68,21 @@ struct PDFPreviewControls: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            Button {
+            GlassIconButton(
+                systemImage: "chevron.up",
+                help: "Previous Match (⌥⇧⌘G)",
+                disabled: viewModel.pdfSearchQuery.isEmpty
+            ) {
                 viewModel.findInPDF(forward: false)
-            } label: {
-                Image(systemName: "chevron.up")
             }
-            .buttonStyle(.borderless)
-            .help("Previous Match (⌥⇧⌘G)")
-            .disabled(viewModel.pdfSearchQuery.isEmpty)
 
-            Button {
+            GlassIconButton(
+                systemImage: "chevron.down",
+                help: "Next Match (⌥⌘G)",
+                disabled: viewModel.pdfSearchQuery.isEmpty
+            ) {
                 viewModel.findInPDF(forward: true)
-            } label: {
-                Image(systemName: "chevron.down")
             }
-            .buttonStyle(.borderless)
-            .help("Next Match (⌥⌘G)")
-            .disabled(viewModel.pdfSearchQuery.isEmpty)
 
             Divider().frame(height: 14)
 
@@ -92,30 +96,27 @@ struct PDFPreviewControls: View {
             .help("Close Find (esc)")
             .keyboardShortcut(.escape, modifiers: [])
         }
-        .padding(.horizontal, 10)
+        .padding(.horizontal, 12)
         .padding(.vertical, 6)
-        .background(.regularMaterial, in: Capsule())
-        .overlay(Capsule().strokeBorder(.separator.opacity(0.6)))
-        .shadow(color: .black.opacity(0.12), radius: 8, y: 2)
+        .liquidGlassCapsule(shadowRadius: 12)
         .frame(maxWidth: 420)
         .onAppear { findFocused = true }
     }
 
     private var pageBar: some View {
         HStack(spacing: 4) {
-            Button {
+            GlassIconButton(
+                systemImage: "chevron.left",
+                help: "Previous Page",
+                disabled: viewModel.pdfPage <= 1
+            ) {
                 viewModel.goToPDFPage(viewModel.pdfPage - 1)
-            } label: {
-                Image(systemName: "chevron.left")
             }
-            .buttonStyle(.borderless)
-            .disabled(viewModel.pdfPage <= 1)
-            .help("Previous Page")
 
             TextField("", text: $pageInput)
                 .textFieldStyle(.plain)
                 .multilineTextAlignment(.trailing)
-                .frame(width: 34)
+                .frame(width: 30)
                 .onSubmit {
                     if let page = Int(pageInput) {
                         let clamped = min(max(1, page), max(1, viewModel.pdfPageCount))
@@ -130,20 +131,17 @@ struct PDFPreviewControls: View {
                 .foregroundStyle(.secondary)
                 .monospacedDigit()
 
-            Button {
+            GlassIconButton(
+                systemImage: "chevron.right",
+                help: "Next Page",
+                disabled: viewModel.pdfPage >= viewModel.pdfPageCount
+            ) {
                 viewModel.goToPDFPage(viewModel.pdfPage + 1)
-            } label: {
-                Image(systemName: "chevron.right")
             }
-            .buttonStyle(.borderless)
-            .disabled(viewModel.pdfPage >= viewModel.pdfPageCount)
-            .help("Next Page")
         }
         .font(.caption)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 5)
-        .background(.regularMaterial, in: Capsule())
-        .overlay(Capsule().strokeBorder(.separator.opacity(0.6)))
-        .shadow(color: .black.opacity(0.10), radius: 6, y: 2)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .liquidGlassCapsule(shadowRadius: 8)
     }
 }

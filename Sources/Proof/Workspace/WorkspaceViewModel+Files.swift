@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import ProofCore
+import UniformTypeIdentifiers
 
 extension WorkspaceViewModel {
     // MARK: - File Tree & Selection
@@ -193,9 +194,55 @@ extension WorkspaceViewModel {
         }
     }
 
+    /// Saves an unsaved scratchpad as a single file via NSSavePanel and promotes this window in place.
+    @discardableResult
+    public func saveScratchpadToDisk() -> Bool {
+        flushText()
+        let panel = NSSavePanel()
+        panel.title = "Save Document"
+        panel.nameFieldStringValue = mode.defaultFileName
+        panel.canCreateDirectories = true
+        if let ext = mode.extensions.first, let ut = UTType(filenameExtension: ext) {
+            panel.allowedContentTypes = [ut]
+        }
+        guard panel.runModal() == .OK, let dest = panel.url else { return false }
+
+        do {
+            try FileService.atomicWriteText(path: dest.path, contents: editorText, format: textFormat)
+            cleanupScratchBuildDir()
+            let parentDir = dest.deletingLastPathComponent().path
+            folder = parentDir
+            currentFile = dest.path
+            isScratchpad = false
+            isFolderWorkspace = false
+            savedText = editorText
+            isDirty = false
+            lastDiskStamp = Self.diskStamp(for: dest.path)
+            startWatchingFile(dest.path)
+            startWatchingFolder()
+            refreshTree()
+            appState.notifyFileChanged(mode: mode, folder: parentDir, file: dest.path)
+            if mode == .latex {
+                rootTexPath = nil
+                resolveLatexContext(for: dest.path)
+                if compileOnSave {
+                    startCompile(announceMissingRoot: false)
+                }
+            }
+            showToast("Saved \(dest.lastPathComponent)")
+            return true
+        } catch {
+            showToast("Couldn't save \(dest.lastPathComponent): \(error.localizedDescription)", isError: true)
+            return false
+        }
+    }
+
     @discardableResult
     public func save() -> Bool {
         flushText()
+        if isScratchpad {
+            return saveScratchpadToDisk()
+        }
         let wasDirty = isDirty
         guard writeToDisk() else { return false }
         if wasDirty, mode == .latex, compileOnSave {
@@ -207,6 +254,25 @@ extension WorkspaceViewModel {
     /// Shows a native macOS `NSAlert` if the current buffer has unsaved changes. Returns `false` if cancelled or save failed.
     public func confirmCloseIfNeeded() -> Bool {
         flushText()
+        if isScratchpad {
+            guard isDirty else { return true }
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = "Do you want to save this scratchpad?"
+            alert.informativeText = "Your unsaved edits will be lost if you close without saving."
+            alert.addButton(withTitle: "Save…")
+            alert.addButton(withTitle: "Don't Save")
+            alert.addButton(withTitle: "Cancel")
+
+            switch alert.runModal() {
+            case .alertFirstButtonReturn:
+                return saveScratchpadToDisk()
+            case .alertSecondButtonReturn:
+                return true
+            default:
+                return false
+            }
+        }
         guard isDirty, let path = currentFile else { return true }
         let alert = NSAlert()
         alert.alertStyle = .warning
@@ -230,7 +296,7 @@ extension WorkspaceViewModel {
     // MARK: - Navigation & Task Toggling
 
     public func presentGoToLine() {
-        guard currentFile != nil else { return }
+        guard hasActiveDocument else { return }
         goToLineText = "\(cursorLine)"
         isGoToLineVisible = true
     }
@@ -248,7 +314,7 @@ extension WorkspaceViewModel {
     /// A task checkbox in the Markdown preview toggles the source token in place.
     /// Goes through the editor so it is undoable with ⌘Z and updates dirty state.
     public func toggleTask(atLine line: Int, checked: Bool) {
-        guard mode == .markdown, currentFile != nil, line > 0 else { return }
+        guard mode == .markdown, hasActiveDocument, line > 0 else { return }
         flushText()
         guard let edit = EditorTextOps.toggleMarkdownTask(in: editorText, atLine: line, checked: checked) else { return }
         editRequest = (UUID(), edit.replaceRange, edit.replacement)

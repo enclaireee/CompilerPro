@@ -38,8 +38,8 @@ struct ProblemsInspector: View {
                     .accessibilityLabel("Hide Problems")
                 }
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
 
             Divider()
 
@@ -75,6 +75,7 @@ struct ProblemsInspector: View {
                 }
             }
             .listStyle(.inset)
+            .scrollContentBackground(.hidden)
         }
     }
 
@@ -160,7 +161,7 @@ struct ProblemsInspector: View {
                     logRow(line)
                 }
                 .listStyle(.plain)
-                .background(Color(nsColor: .textBackgroundColor))
+                .scrollContentBackground(.hidden)
             }
         }
     }
@@ -235,7 +236,7 @@ struct ProblemsInspector: View {
                 .disabled((viewModel.compileResult?.log ?? "").isEmpty)
             }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
     }
 }

@@ -11,7 +11,19 @@ public enum DiagnosticExplainer {
         ({ $0.contains("i can't find file") },
          { m in "LaTeX can't find \(quoted(m) ?? "the file you included"). Check the file name and path in \\input or \\include (paths are relative to the main file)." }),
         ({ $0.contains("file `") && $0.contains("not found") },
-         { m in "\(quoted(m) ?? "A required file") is not installed or can't be found. Check the spelling, or install the package with TeX Live Utility or `tlmgr install <package>`." }),
+         { m in
+             if let name = quoted(m) {
+                 let lower = name.lowercased()
+                 if lower.hasSuffix(".sty") || lower.hasSuffix(".cls") {
+                     let pkg = (name as NSString).deletingPathExtension
+                     return "\(name) is not installed or can't be found. Check the spelling, or install it with `sudo tlmgr install \(pkg)` (or TeX Live Utility)."
+                 }
+                 return "\(name) is not installed or can't be found. Check the spelling, or install the package with TeX Live Utility or `sudo tlmgr install <package>`."
+             }
+             return "A required file is not installed or can't be found. Check the spelling, or install the package with TeX Live Utility or `sudo tlmgr install <package>`."
+         }),
+        ({ $0.contains("i do not know the key") },
+         { _ in "TikZ/PGFPlots doesn't recognize this option or style key. Check its spelling, load the required library, or define the style with \\tikzset{...}." }),
         ({ $0.contains("runaway argument") },
          { _ in "A command's argument never ends, usually because a closing brace } is missing. Look just before the reported line." }),
         ({ $0.contains("missing \\begin{document}") },

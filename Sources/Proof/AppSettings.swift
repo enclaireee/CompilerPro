@@ -13,6 +13,7 @@ public enum AppSettings {
     public static let darkPDF = "cp.darkPDF"                // Bool, default false
     public static let pdfZoomMode = "cp.pdfZoomMode"        // "fitWidth" | "fitPage" | "actualSize"
     public static let restoreSession = "cp.restoreSession"  // Bool, default true
+    public static let lastScratchpadMode = "cp.lastScratchpadMode" // WorkspaceMode.rawValue
     /// Per-project main document: [standardized folder: absolute .tex path].
     public static let mainFiles = "cp.mainFiles"            // [String: String]
 
@@ -33,6 +34,7 @@ public enum AppSettings {
             darkPDF: false,
             pdfZoomMode: "fitWidth",
             restoreSession: true,
+            lastScratchpadMode: WorkspaceMode.markdown.rawValue,
             autoCheckUpdates: true,
         ])
     }

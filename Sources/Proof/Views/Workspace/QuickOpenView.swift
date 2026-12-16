@@ -8,19 +8,30 @@ struct QuickOpenView: View {
     var body: some View {
         let hits = viewModel.quickOpenHits
         VStack(spacing: 0) {
-            HStack(spacing: 8) {
+            HStack(spacing: 10) {
                 Image(systemName: "magnifyingglass")
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundStyle(viewModel.mode.brandTint)
                     .accessibilityHidden(true)
-                TextField("Open Quickly", text: $viewModel.quickOpenQuery)
+                TextField("Open Quickly…", text: $viewModel.quickOpenQuery)
                     .textFieldStyle(.plain)
                     .font(.title3)
                     .focused($queryFocused)
                     .onSubmit { open(hits) }
                     .onKeyPress(.upArrow) { move(-1, count: hits.count); return .handled }
                     .onKeyPress(.downArrow) { move(1, count: hits.count); return .handled }
+                if !viewModel.quickOpenQuery.isEmpty {
+                    Button {
+                        viewModel.quickOpenQuery = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.borderless)
+                }
             }
-            .padding(12)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
 
             Divider()
 
@@ -33,10 +44,12 @@ struct QuickOpenView: View {
                         ForEach(Array(hits.enumerated()), id: \.element) { index, path in
                             row(path, selected: index == viewModel.quickOpenSelection)
                                 .id(path)
+                                .listRowSeparator(.hidden)
                         }
                     }
                     .listStyle(.plain)
-                    .frame(height: 280)
+                    .scrollContentBackground(.hidden)
+                    .frame(height: 290)
                     .onChange(of: viewModel.quickOpenSelection) { _, newValue in
                         if hits.indices.contains(newValue) {
                             proxy.scrollTo(hits[newValue])
@@ -46,7 +59,8 @@ struct QuickOpenView: View {
                 }
             }
         }
-        .frame(width: 520)
+        .frame(width: 540)
+        .background(.ultraThinMaterial)
         .onAppear { queryFocused = true }
         .onChange(of: viewModel.quickOpenQuery) { _, _ in viewModel.quickOpenSelection = 0 }
         .onExitCommand { dismiss() }
@@ -63,24 +77,32 @@ struct QuickOpenView: View {
         return Button {
             choose(path)
         } label: {
-            HStack(spacing: 8) {
-                Image(systemName: viewModel.mode.symbolName)
-                    .foregroundStyle(selected ? Color.white : Color.secondary)
+            HStack(spacing: 10) {
+                Image(systemName: SidebarView.icon(forPath: path))
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(selected ? Color.white : viewModel.mode.brandTint)
                     .accessibilityHidden(true)
                 Text((path as NSString).lastPathComponent)
                     .fontWeight(.semibold)
                     .foregroundStyle(selected ? Color.white : Color.primary)
                 if !dir.isEmpty && dir != "." {
                     Text(dir)
+                        .font(.callout)
                         .foregroundStyle(selected ? Color.white.opacity(0.85) : Color.secondary)
                 }
                 Spacer(minLength: 0)
             }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
             .lineLimit(1)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .listRowBackground(selected ? RoundedRectangle(cornerRadius: 6).fill(Color.accentColor) : nil)
+        .listRowBackground(
+            selected
+                ? RoundedRectangle(cornerRadius: 8, style: .continuous).fill(viewModel.mode.brandTint)
+                : nil
+        )
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 

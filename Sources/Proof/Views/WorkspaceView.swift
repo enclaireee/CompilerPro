@@ -5,8 +5,9 @@ import SwiftUI
 
 public struct WorkspaceView: View {
     @Bindable var viewModel: WorkspaceViewModel
-    var appState: AppState
-    @State private var columnVisibility: NavigationSplitViewVisibility = .all
+    @Bindable var appState: AppState
+    @State private var columnVisibility: NavigationSplitViewVisibility
+    @State private var dismissedTexBanner = false
     @Environment(\.colorScheme) private var colorScheme
 
     @AppStorage(AppSettings.editorFontSize) private var fontSize: Double = 13
@@ -18,27 +19,35 @@ public struct WorkspaceView: View {
     public init(viewModel: WorkspaceViewModel, appState: AppState) {
         self.viewModel = viewModel
         self.appState = appState
+        // Adaptive chrome: hide sidebar for scratchpads & single files; show automatically for folders.
+        _columnVisibility = State(initialValue: viewModel.isFolderWorkspace ? .all : .detailOnly)
     }
 
     public var body: some View {
         NavigationSplitView(columnVisibility: $columnVisibility) {
-            SidebarView(viewModel: viewModel)
-                .navigationSplitViewColumnWidth(min: 190, ideal: 240, max: 380)
+            SidebarView(viewModel: viewModel, appState: appState)
+                .navigationSplitViewColumnWidth(min: 200, ideal: 248, max: 380)
         } detail: {
-            VStack(spacing: 0) {
+            ZStack(alignment: .bottom) {
                 detailContent
-                    .safeAreaInset(edge: .bottom, spacing: 0) {
-                        if viewModel.isProblemsVisible, viewModel.mode == .latex {
-                            BuildPanel(viewModel: viewModel)
-                                .transition(.move(edge: .bottom).combined(with: .opacity))
-                        }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                VStack(spacing: 10) {
+                    if viewModel.isProblemsVisible, viewModel.mode == .latex {
+                        BuildPanel(viewModel: viewModel)
+                            .padding(.horizontal, 16)
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
                     }
-                StatusBar(viewModel: viewModel)
+
+                    StatusBar(viewModel: viewModel)
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 14)
+                }
             }
-            .animation(.easeInOut(duration: 0.18), value: viewModel.isProblemsVisible)
+            .animation(.spring(response: 0.28, dampingFraction: 0.86), value: viewModel.isProblemsVisible)
         }
-        .navigationTitle(viewModel.folderName)
-        .navigationSubtitle(viewModel.currentRelativePath)
+        .navigationTitle(viewModel.windowTitle)
+        .navigationSubtitle(viewModel.windowSubtitle)
         .toolbar {
             WorkspaceToolbar(viewModel: viewModel, appState: appState)
         }
@@ -60,6 +69,9 @@ public struct WorkspaceView: View {
         }
         .sheet(isPresented: $viewModel.isQuickOpenVisible) {
             QuickOpenView(viewModel: viewModel)
+        }
+        .sheet(isPresented: $appState.showNewProjectSheet) {
+            NewProjectSheet(appState: appState)
         }
         .alert(namePromptTitle, isPresented: namePromptBinding) {
             TextField("Name", text: $viewModel.promptText)
@@ -171,16 +183,25 @@ public struct WorkspaceView: View {
 
     @ViewBuilder
     private var detailContent: some View {
-        if viewModel.currentFile == nil, viewModel.isOpeningProject {
+        if !viewModel.hasActiveDocument, viewModel.isOpeningProject {
             Color(nsColor: .textBackgroundColor)
-        } else if viewModel.currentFile == nil {
-            ContentUnavailableView {
-                Label("No File Selected", systemImage: "doc.text")
-            } description: {
-                Text("Choose a file in the sidebar or create a new one.")
-            } actions: {
+        } else if !viewModel.hasActiveDocument {
+            VStack(spacing: 14) {
+                Image(systemName: "doc.text")
+                    .font(.system(size: 32, weight: .light))
+                    .foregroundStyle(.secondary)
+                VStack(spacing: 4) {
+                    Text("No File Selected")
+                        .font(.title3.weight(.semibold))
+                    Text("Choose a file in the sidebar or create a new one.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
                 Button("New File…") { viewModel.createNewFile() }
+                    .glassProminentButtonStyle()
             }
+            .padding(28)
+            .liquidGlassPanel(cornerRadius: 18)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color(nsColor: .textBackgroundColor))
         } else {
@@ -195,14 +216,10 @@ public struct WorkspaceView: View {
     }
 
     private var editorPane: some View {
-        VStack(spacing: 0) {
-            if viewModel.mode == .latex && !appState.texFound {
-                texMissingBanner
-                Divider()
-            }
+        ZStack(alignment: .top) {
             NativeCodeEditorView(
                 mode: viewModel.mode,
-                fileKey: viewModel.currentFile,
+                fileKey: viewModel.editorFileKey,
                 text: viewModel.liveEditorText,
                 revealRequest: viewModel.revealRequest,
                 cursorRestoreRequest: viewModel.cursorRestoreRequest,
@@ -220,24 +237,40 @@ public struct WorkspaceView: View {
                 showLineNumbers: showLineNumbers,
                 wrapLines: wrapLines
             )
+
+            if viewModel.mode == .latex && !appState.texFound && !dismissedTexBanner {
+                texMissingBanner
+                    .padding(.horizontal, 16)
+                    .padding(.top, 12)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
         }
+        .animation(.easeOut(duration: 0.2), value: dismissedTexBanner)
     }
 
     private var texMissingBanner: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
+        HStack(spacing: 10) {
             Image(systemName: "exclamationmark.triangle.fill")
-                .foregroundStyle(.yellow)
+                .foregroundStyle(.orange)
                 .accessibilityHidden(true)
-            Text("LaTeX isn't installed. You can still write and preview math; install MacTeX to build PDFs.")
-                .font(.callout)
+            Text("MacTeX isn't installed — live math preview works, install MacTeX for full PDFs.")
+                .font(.caption)
+                .foregroundStyle(.primary)
                 .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 8)
+            Spacer(minLength: 6)
             Link("Get MacTeX", destination: URL(string: "https://www.tug.org/mactex/")!)
-            Button("Check Again") { appState.recheckTex() }
+                .font(.caption.weight(.medium))
+            Button("Recheck") { appState.recheckTex() }
+                .font(.caption.weight(.medium))
+                .glassButtonStyle()
+                .controlSize(.small)
+            GlassIconButton(systemImage: "xmark", help: "Dismiss") {
+                dismissedTexBanner = true
+            }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .background(.bar)
+        .liquidGlassPanel(cornerRadius: 12, tint: .orange.opacity(0.25))
     }
 
     @ViewBuilder
@@ -271,14 +304,36 @@ public struct WorkspaceView: View {
                     PDFPreviewControls(viewModel: viewModel)
                 }
             } else {
-                ContentUnavailableView {
-                    Label("No Preview Yet", systemImage: "doc.richtext")
-                } description: {
-                    Text("Compile the document to see the PDF.")
-                } actions: {
-                    Button("Compile") { viewModel.compileOrStop() }
-                        .disabled(viewModel.isCompiling)
+                VStack(spacing: 14) {
+                    if viewModel.isCompiling {
+                        ProgressView()
+                            .controlSize(.regular)
+                        Text("Compiling PDF…")
+                            .font(.callout.weight(.medium))
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Image(systemName: "doc.richtext")
+                            .font(.system(size: 32, weight: .light))
+                            .foregroundStyle(viewModel.mode.brandTint)
+                        VStack(spacing: 4) {
+                            Text("Ready to Compile")
+                                .font(.title3.weight(.semibold))
+                            Text("Press ⌘↩ to build your LaTeX document into a live PDF.")
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.center)
+                        }
+                        Button {
+                            viewModel.compileOrStop()
+                        } label: {
+                            Label("Compile PDF", systemImage: "play.fill")
+                        }
+                        .glassProminentButtonStyle()
+                        .tint(viewModel.mode.brandTint)
+                    }
                 }
+                .padding(28)
+                .liquidGlassPanel(cornerRadius: 18)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Color(nsColor: .underPageBackgroundColor))
             }
@@ -288,11 +343,12 @@ public struct WorkspaceView: View {
 
         case .markdown:
             MarkdownPreviewView(
-                fileKey: viewModel.currentFile,
+                fileKey: viewModel.editorFileKey,
                 markdownText: viewModel.editorText,
-                baseDirectory: viewModel.currentFile.map { ($0 as NSString).deletingLastPathComponent } ?? viewModel.folder,
+                baseDirectory: viewModel.currentFile.map { ($0 as NSString).deletingLastPathComponent }
+                    ?? (viewModel.folder.isEmpty ? NSTemporaryDirectory() : viewModel.folder),
                 topLine: viewModel.topVisibleLine,
-                workspaceRoot: viewModel.folder,
+                workspaceRoot: viewModel.folder.isEmpty ? NSTemporaryDirectory() : viewModel.folder,
                 exportRequest: viewModel.markdownExportRequest,
                 onExportCompleted: { message, isError in
                     viewModel.showToast(message, isError: isError)
@@ -301,7 +357,9 @@ public struct WorkspaceView: View {
                     viewModel.toggleTask(atLine: line, checked: checked)
                 },
                 onOpenRelativeMarkdown: { targetPath in
-                    viewModel.openFile(targetPath)
+                    if !viewModel.isScratchpad {
+                        viewModel.openFile(targetPath)
+                    }
                 }
             )
         }
