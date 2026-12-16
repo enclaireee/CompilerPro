@@ -11,9 +11,14 @@ struct LiquidGlassTopBar: View {
     @Binding var columnVisibility: NavigationSplitViewVisibility
 
     @State private var showWorkspaceHub = false
+    @State private var isFullScreen = false
 
     private var isSidebarVisible: Bool {
         columnVisibility != .detailOnly
+    }
+
+    private var leadingPadding: CGFloat {
+        (isSidebarVisible || isFullScreen) ? 14 : 74
     }
 
     var body: some View {
@@ -53,7 +58,6 @@ struct LiquidGlassTopBar: View {
                                             .foregroundStyle(.primary)
                                             .lineLimit(1)
                                             .truncationMode(.tail)
-                                            .frame(maxWidth: isCompact ? 110 : 180, alignment: .leading)
                                     }
                                     if viewModel.isDirty {
                                         Circle()
@@ -80,8 +84,8 @@ struct LiquidGlassTopBar: View {
                             }
                         }
                     }
-                    // Clear macOS traffic-light buttons when the sidebar is collapsed.
-                    .padding(.leading, isSidebarVisible ? 12 : 80)
+                    // Clear macOS traffic-light buttons only in windowed mode when sidebar is collapsed.
+                    .padding(.leading, leadingPadding)
 
                     Spacer(minLength: 8)
 
@@ -138,6 +142,7 @@ struct LiquidGlassTopBar: View {
             }
         }
         .frame(height: 52)
+        .background(FullScreenObserver(isFullScreen: $isFullScreen))
     }
 
     @ViewBuilder
@@ -488,5 +493,69 @@ private struct WindowDragArea: NSViewRepresentable {
 
     private final class DragView: NSView {
         override var mouseDownCanMoveWindow: Bool { true }
+    }
+}
+
+/// Tracks whether the hosting NSWindow is in native macOS full-screen mode (where traffic lights hide).
+private struct FullScreenObserver: NSViewRepresentable {
+    @Binding var isFullScreen: Bool
+
+    final class Coordinator {
+        var onChange: (Bool) -> Void
+        private var observers: [NSObjectProtocol] = []
+        private weak var observedWindow: NSWindow?
+
+        init(onChange: @escaping (Bool) -> Void) {
+            self.onChange = onChange
+        }
+
+        func attach(to window: NSWindow) {
+            guard observedWindow !== window else { return }
+            detach()
+            observedWindow = window
+            let initial = window.styleMask.contains(.fullScreen)
+            DispatchQueue.main.async { [onChange] in onChange(initial) }
+
+            let nc = NotificationCenter.default
+            observers.append(nc.addObserver(forName: NSWindow.willEnterFullScreenNotification, object: window, queue: .main) { [weak self] _ in
+                self?.onChange(true)
+            })
+            observers.append(nc.addObserver(forName: NSWindow.willExitFullScreenNotification, object: window, queue: .main) { [weak self] _ in
+                self?.onChange(false)
+            })
+            observers.append(nc.addObserver(forName: NSWindow.didEnterFullScreenNotification, object: window, queue: .main) { [weak self] _ in
+                self?.onChange(true)
+            })
+            observers.append(nc.addObserver(forName: NSWindow.didExitFullScreenNotification, object: window, queue: .main) { [weak self] _ in
+                self?.onChange(false)
+            })
+        }
+
+        func detach() {
+            observers.forEach { NotificationCenter.default.removeObserver($0) }
+            observers.removeAll()
+            observedWindow = nil
+        }
+
+        deinit { detach() }
+    }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator { value in
+            if isFullScreen != value { isFullScreen = value }
+        }
+    }
+
+    func makeNSView(context: Context) -> NSView { NSView() }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        context.coordinator.onChange = { value in
+            if isFullScreen != value { isFullScreen = value }
+        }
+        DispatchQueue.main.async { [weak nsView] in
+            if let window = nsView?.window {
+                context.coordinator.attach(to: window)
+            }
+        }
     }
 }
