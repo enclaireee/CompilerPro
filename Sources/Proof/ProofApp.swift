@@ -43,9 +43,13 @@ private struct AppCommands: Commands {
     }
 
     var body: some Commands {
-        SidebarCommands()
-        ToolbarCommands()
-        TextEditingCommands()
+        // Grouped so the top-level CommandsBuilder stays within the 10-item
+        // buildBlock limit of older SDKs (the CI toolchain).
+        Group {
+            SidebarCommands()
+            ToolbarCommands()
+            TextEditingCommands()
+        }
 
         CommandGroup(after: .appInfo) {
             Button("Check for Updates…") { UpdateController.shared.checkForUpdates() }
