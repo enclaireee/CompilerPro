@@ -181,8 +181,12 @@ private struct AppCommands: Commands {
 
         CommandGroup(replacing: .help) {
             Button("New Getting Started Scratchpad") { appState.openGettingStarted() }
-            if let url = URL(string: "https://www.tug.org/mactex/") {
-                Link("Get MacTeX…", destination: url)
+            // Plain Button (no `if let`) — conditional content in CommandsBuilder
+            // isn't supported by every SDK version used in CI.
+            Button("Get MacTeX…") {
+                if let url = URL(string: "https://www.tug.org/mactex/") {
+                    NSWorkspace.shared.open(url)
+                }
             }
         }
     }
